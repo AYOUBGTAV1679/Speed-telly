@@ -1,0 +1,6 @@
+Speed Telly Bridge (external controller)
+Activation scheme and segment timings are modelled on "Speed Telly" by DanielAtias
+(GPL-3.0-only): https://github.com/DanielAtiasYT/speed-telly
+This tool is a separate re-implementation that sends keyboard/mouse input to the game window.
+If you share it, keep this notice, credit DanielAtias, and share the source (GPL-3.0).
+Use only in singleplayer / your own world, or on servers whose rules allow it.
