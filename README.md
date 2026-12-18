@@ -7,9 +7,13 @@ Use only in singleplayer / your own world or where the server allows it.
 
 Based on Speed Telly by DanielAtias (GPL-3.0). See NOTICE.txt.
 
+## First run
+1. Set **Sensitivity** (vanilla value, 0.5 = 100%).
+2. Look level at the horizon in a scene with objects, press **Auto-calibrate** (no F3 needed).
+3. Tick **ARMED**, go back to the game and hold **B**.
+
 ## Get the exe
 Actions tab -> Build Windows exe -> latest run -> Artifacts -> SpeedTellyBridge-exe.
-Or push a tag like `v1.0.0` and the exe appears under Releases.
 
 ## Run from source
-`py -3 speed_telly_bridge.py`
+`py -3 -m pip install mss numpy` then `py -3 speed_telly_bridge.py`

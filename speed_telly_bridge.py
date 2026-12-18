@@ -41,6 +41,9 @@ DEFAULTS = {
     # mouse
     "sens": 0.5,          # vanilla options.txt mouseSensitivity (0.5 = 100%)
     "mouse_scale": 1.0,   # fine tune with the "Test 180" button
+    "vision": True,       # screen assist: horizon pitch check + frozen-screen stop (needs mss + numpy)
+    "fov_v": 70.0,        # only used until Auto-calibrate has measured px_per_deg
+    "px_per_deg": 0.0,
     "turn_deg": 170.0, "direction": "right", "runup_ms": 450,
     # segment lengths in game ticks (50 ms)
     "t_opener4": 21, "t_opener5": 22, "t_flat": 20, "t_speed": 19, "t_speed4": 16,
@@ -65,6 +68,24 @@ def ramp(t, a, b):
     return smooth((t - a) / (b - a)) if b > a else (1.0 if t >= b else 0.0)
 
 
+# Taken from the mod (TurnPath): normalized angular travel at eighths of a turn.
+TO_FORWARD = ((0, .008, .048, .150, .335, .559, .831, .974, 1), (0, .016, .059, .173, .351, .573, .805, .935, 1),
+              (0, .042, .126, .281, .473, .695, .910, .994, 1))
+TO_BLOCKS = ((0, .006, .079, .232, .514, .729, .921, .989, 1), (0, .027, .128, .255, .523, .772, .933, .993, 1),
+             (0, .040, .149, .389, .617, .823, .960, .998, 1))
+
+
+def table_ease(tbl, x):
+    """Smooth (cubic Hermite) interpolation through the mod's 9-point travel table."""
+    if x <= 0: return 0.0
+    if x >= 1: return 1.0
+    i = min(7, int(x * 8)); u = x * 8 - i
+    p0, p1 = tbl[i], tbl[i + 1]
+    m0 = (tbl[i + 1] - tbl[i - 1]) / 2 if i > 0 else (tbl[1] - tbl[0])
+    m1 = (tbl[i + 2] - tbl[i]) / 2 if i < 7 else (tbl[8] - tbl[7])
+    return (2*u**3 - 3*u**2 + 1) * p0 + (u**3 - 2*u**2 + u) * m0 + (-2*u**3 + 3*u**2) * p1 + (u**3 - u**2) * m1
+
+
 # ---------------------------------------------------------------- CPS generator
 class CPSGen:
     """Bounded random walk. Each interval is clamped so instantaneous CPS stays in [lo, hi]."""
@@ -82,12 +103,124 @@ class CPSGen:
         return min(1.0 / self.lo, max(1.0 / self.hi, iv))
 
 
+# ---------------------------------------------------------------- screen helpers
+def phase_shift(a, b, mask=None):
+    """Sub-pixel (dx, dy) translation between two gray images (phase correlation).
+    mask=True pixels (static HUD) are ignored."""
+    import numpy as np
+    a = np.asarray(a, np.float32); b = np.asarray(b, np.float32)
+    if mask is not None:
+        keep = ~mask; a = a - a[keep].mean(); b = b - b[keep].mean(); a = a * keep; b = b * keep
+    else:
+        a = a - a.mean(); b = b - b.mean()
+    win = np.hanning(a.shape[0])[:, None] * np.hanning(a.shape[1])[None, :]
+    A = np.fft.fft2(a * win); B = np.fft.fft2(b * win)
+    R = A * np.conj(B); R /= np.abs(R) + 1e-9
+    r = np.fft.ifft2(R).real
+    iy, ix = np.unravel_index(int(r.argmax()), r.shape)
+    H, W = r.shape
+
+    def sub(l, c, rr):
+        d = l - 2 * c + rr
+        return 0.5 * (l - rr) / d if abs(d) > 1e-9 else 0.0
+    dx = ix + sub(r[iy, (ix - 1) % W], r[iy, ix], r[iy, (ix + 1) % W])
+    dy = iy + sub(r[(iy - 1) % H, ix], r[iy, ix], r[(iy + 1) % H, ix])
+    if dx > W / 2: dx -= W
+    if dy > H / 2: dy -= H
+    return float(dx), float(dy)
+
+
+def measure_pitch(g, f_px):
+    """Pitch (degrees, + = looking down) from the horizon line, or None when it can't be seen.
+    Uses 8 vertical strips and a median so single objects don't fool it."""
+    import numpy as np
+    g = np.asarray(g, np.float32); H, W = g.shape
+    r0, r1 = max(2, int(H * .04)), int(H * .72)
+    ys = []
+    for k in range(8):
+        strip = g[:, k * W // 8:(k + 1) * W // 8].mean(axis=1)
+        strip = (np.roll(strip, 1) + 2 * strip + np.roll(strip, -1)) / 4
+        grad = strip[2:] - strip[:-2]                        # grad[i] ~ change around row i+1
+        seg = -grad[r0:r1]                                   # sky is brighter than ground: brightness DROPS downward
+        rng = float(strip[r0:r1].max() - strip[r0:r1].min())
+        j = int(seg.argmax())
+        if rng < 1e-6 or seg[j] < 0.12 * rng: continue
+        off = 0.0
+        if 0 < j < len(seg) - 1:
+            d = seg[j - 1] - 2 * seg[j] + seg[j + 1]
+            if d < -1e-9: off = 0.5 * (seg[j - 1] - seg[j + 1]) / d
+        ys.append(r0 + j + 1 + off)
+    if len(ys) < 4: return None
+    m = float(np.median(ys)); inl = [y for y in ys if abs(y - m) <= 2.0]
+    if len(inl) < 4: return None
+    yh = float(np.mean(inl)) + 0.5
+    return math.degrees(math.atan((H / 2.0 - yh) / f_px))
+
+
+# ---------------------------------------------------------------- screen-based calibration (no F3)
+def calibrate_spin(grab, move, cpd_est, step_deg=2.0, settle=0.035):
+    """Spin the camera and watch the screen until the view repeats (= one full 360).
+    Returns (counts_for_360, total_counts_sent, quality). Independent of FOV and resolution."""
+    import numpy as np
+
+    def norm(a):
+        a = np.asarray(a, dtype=np.float32)
+        for _ in range(2):                                   # light blur: wider, more reliable match dip
+            a = (np.roll(a, 1, 1) + 2 * a + np.roll(a, -1, 1)) / 4
+        a = a - a.mean(); sd = float(a.std()) or 1.0
+        return a / sd
+
+    base_raw = grab(); base = norm(base_raw)
+    per = max(1, int(round(step_deg * cpd_est)))
+    lo, hi = 0.40 * 360 * cpd_est, 2.3 * 360 * cpd_est
+    sent = 0; xs = []; ys = []; peak = 0.0; early = []; far = []
+    while sent < hi:
+        move(per); sent += per; time.sleep(settle)
+        fr = grab()
+        if len(early) < 8: early.append((sent, fr))
+        if sent >= lo and len(ys) % 10 == 0 and len(far) < 8: far.append(fr)
+        sc = float(np.abs(norm(fr) - base).mean()); peak = max(peak, sc)
+        if sent >= lo: xs.append(sent); ys.append(sc)
+        if len(ys) > 14:
+            v = np.array(ys); i = int(v.argmin())
+            if v[i] < 0.5 * float(np.median(v)) and len(v) - 1 - i >= 6 and v[-1] > 1.5 * v[i]:
+                break
+    if len(ys) < 5: raise ValueError("not enough frames captured")
+    v = np.array(ys); i = int(v.argmin()); quality = float(v[i] / max(float(np.median(v)), 1e-6))
+    if peak < 0.15:
+        raise ValueError("the view did not move - is the game focused with no menu open?")
+    if i == 0 or i == len(v) - 1:
+        raise ValueError("no full turn detected - try again from a scene with more detail")
+    if not quality <= 0.6:
+        raise ValueError("no clear match - face a scene with objects (not an empty sky/flat floor)")
+    best = float(xs[i])
+    if 0 < i < len(v) - 1:
+        d = v[i - 1] - 2 * v[i] + v[i + 1]
+        if d > 1e-9: best += 0.5 * (v[i - 1] - v[i + 1]) / d * per
+    ppd = 0.0
+    try:                                                     # horizontal px per degree, from the first small turns
+        dpc = 360.0 / best; est = []
+        stack = np.stack([base_raw] + far).astype(np.float32)
+        sdv = stack.std(axis=0); mask = sdv < 0.15 * float(np.median(sdv))      # pixels that never change = HUD
+        for cnt, fr in early:
+            dx, _ = phase_shift(base_raw, fr, mask); deg = cnt * dpc
+            if deg > 0.5 and abs(dx) > 0.5: est.append(abs(dx) / deg)
+        if len(est) >= 4: ppd = float(np.median(est))
+    except Exception:
+        if os.environ.get("STB_DEBUG"):
+            import traceback; traceback.print_exc()
+        ppd = 0.0
+    return best, sent, quality, ppd
+
+
 # ---------------------------------------------------------------- backends
 class Backend:
     """Dry-run backend (records events). Used for tests and on non-Windows."""
     def __init__(self):
         self.events = []; self.hwnd = None; self.title = ""; self.fg = True; self.phys = set()
     def refresh(self): return self.hwnd
+    def linear_mouse(self, on): pass
+    def grab_gray(self, full=False): raise RuntimeError("screen capture is only available on Windows")
     def focus_game(self): pass
     def game_foreground(self): return self.fg
     def key(self, scan, down): self.events.append((time.perf_counter(), "key", scan, down))
@@ -124,6 +257,24 @@ if IS_WIN:
             super().__init__()
             try: ctypes.windll.winmm.timeBeginPeriod(1)
             except Exception: pass
+            try: U32.SetProcessDPIAware()          # so the capture rectangle is in real pixels
+            except Exception: pass
+            self._sct = None
+
+        def grab_gray(self, full=False):
+            import mss, numpy as np
+            if not self.hwnd: raise RuntimeError("game window not found")
+            r = wintypes.RECT(); U32.GetClientRect(self.hwnd, ctypes.byref(r))
+            p = wintypes.POINT(0, 0); U32.ClientToScreen(self.hwnd, ctypes.byref(p))
+            if self._sct is None: self._sct = mss.mss()
+            img = np.asarray(self._sct.grab({"left": p.x, "top": p.y, "width": r.right, "height": r.bottom}))
+            h, w = img.shape[:2]; st = max(1, w // 320)
+            g = img[::st, ::st, :3].mean(axis=2)                   # ~320 px wide, cheap
+            h2, w2 = g.shape; h2 -= h2 % 2; w2 -= w2 % 2
+            g = g[:h2, :w2].reshape(h2 // 2, 2, w2 // 2, 2).mean(axis=(1, 3))   # ~160 px wide, square pixels
+            if not full:
+                n = g.shape[0]; g = g[int(n * .10):int(n * .78)]   # skip the HUD rows
+            return g
 
         @staticmethod
         def _title(h):
@@ -132,6 +283,22 @@ if IS_WIN:
             buf = ctypes.create_unicode_buffer(n + 1)
             U32.GetWindowTextW(h, buf, n + 1)
             return buf.value
+
+        def linear_mouse(self, on):
+            """Disable 'Enhance pointer precision' for this session (restored when switched off)."""
+            try:
+                if on and not hasattr(self, "_saved"):
+                    arr = (ctypes.c_int * 3)(); U32.SystemParametersInfoW(0x0003, 0, arr, 0)
+                    spd = ctypes.c_int(0); U32.SystemParametersInfoW(0x0070, 0, ctypes.byref(spd), 0)
+                    self._saved = (list(arr), spd.value)
+                    flat = (ctypes.c_int * 3)(0, 0, 0); U32.SystemParametersInfoW(0x0004, 0, flat, 0)
+                    U32.SystemParametersInfoW(0x0071, 0, ctypes.c_void_p(10), 0)
+                elif not on and hasattr(self, "_saved"):
+                    arr = (ctypes.c_int * 3)(*self._saved[0]); U32.SystemParametersInfoW(0x0004, 0, arr, 0)
+                    U32.SystemParametersInfoW(0x0071, 0, ctypes.c_void_p(self._saved[1]), 0)
+                    del self._saved
+            except Exception:
+                pass
 
         def refresh(self):
             found = []
@@ -179,10 +346,11 @@ class Engine(threading.Thread):
         self.b, self.cfg, self.log = backend, cfg, log
         self.rng = random.Random()
         self.armed = False; self.quit = False; self.panic = False
-        self.test_request = False; self.focus_request = False
+        self.test_request = False; self.focus_request = False; self.calib_request = False
         self.down = set(); self.rmb = False
         self.pitch_deg = 25.0
         self.total_segments = 0; self.last_cps = 0.0
+        self._prev_view = None; self._frozen = 0
 
     # --- helpers
     def cpd(self):
@@ -220,8 +388,10 @@ class Engine(threading.Thread):
             self.b.mouse_move(sx, sy); dx -= sx; dy -= sy; time.sleep(0.002)
 
     def zero_pitch(self, to):
-        self.move_counts(0, -int(round(200 * self.cpd())))      # pitch clamps at -90 (looking up)
-        self.move_counts(0, int(round((90 + to) * self.cpd())))
+        # Anchor on the straight-down limit (+90): any scale error then keeps the camera
+        # looking at the ground instead of drifting up into the sky.
+        self.move_counts(0, int(round(200 * self.cpd())))
+        self.move_counts(0, -int(round((90 - to) * self.cpd())))
         self.pitch_deg = float(to)
 
     def travel_keys(self, yaw_deg):
@@ -239,6 +409,49 @@ class Engine(threading.Thread):
     def hold_ok(self):
         return (not self.panic) and self.phys("key_main") and self.b.game_foreground()
 
+    # --- screen assist (all optional: any failure just switches it off)
+    def vision_on(self):
+        if not self.cfg.get("vision"): return False
+        try:
+            import numpy  # noqa
+            if not hasattr(self.b, "grab_gray_sim"): import mss  # noqa
+            return True
+        except Exception:
+            return False
+
+    def grab_full(self):
+        g = self.b.grab_gray_sim(True) if hasattr(self.b, "grab_gray_sim") else self.b.grab_gray(full=True)
+        return g
+
+    def f_px(self, H):
+        ppd = float(self.cfg.get("px_per_deg") or 0.0)
+        if ppd > 0: return ppd * 180.0 / math.pi
+        return (H / 2.0) / math.tan(math.radians(self.cfg.get("fov_v", 70.0)) / 2.0)
+
+    def pitch_error(self, target):
+        """Returns (error_deg, measured_deg) or None. error = target - measured."""
+        try:
+            g = self.grab_full()
+            est = measure_pitch(g, self.f_px(g.shape[0]))
+            self._watch(g)
+            if est is None: return None
+            return target - est, est
+        except Exception as e:
+            self.log("screen assist off: %s" % e); self.cfg["vision"] = False
+            return None
+
+    def _watch(self, g):
+        """Stop when the picture stops changing (menu open, game frozen, wrong window)."""
+        import numpy as np
+        a = np.asarray(g, np.float32); a = (a - a.mean()) / (float(a.std()) or 1.0)
+        if self._prev_view is not None and float(np.abs(a - self._prev_view).mean()) < 0.008:      # truly identical frames only
+            self._frozen += 1
+            if self._frozen >= 2:
+                self.log("Screen is not changing - stopped (menu open or game frozen?)"); self.panic = True
+        else:
+            self._frozen = 0
+        self._prev_view = a
+
     # --- one jump
     def segment(self, kind, jump=True):
         cfg, rng, P = self.cfg, self.rng, SEGMENTS[kind]
@@ -248,10 +461,15 @@ class Engine(threading.Thread):
         p_start, pp, p_end = self.pitch_deg, rng.uniform(*P["pp"]), rng.uniform(*P["fp"])
         lag = rng.uniform(.05, .10)
         b0, b1 = (x * dur for x in P["back"]); k0, k1 = (x * dur for x in P["place"]); f0, f1 = (x * dur for x in P["fwd"])
-        cpd = self.cpd(); sx = sy = 0
+        cpd = self.cpd(); sx = sy = 0; trim = 0; measured = False
+        vis = self.vision_on()
         gen = CPSGen(cfg["cps_min"], cfg["cps_max"], rng)
 
-        def yaw_at(t): return turn * (ramp(t, b0, b1) - ramp(t, f0, f1))
+        to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)
+
+        def yaw_at(t):
+            a = table_ease(to_back, (t - b0) / (b1 - b0)); r = table_ease(to_fwd, (t - f0) / (f1 - f0))
+            return turn * (a - r)
         def pit_at(t):
             down = ramp(t, max(0, b0 - .06 * dur), b1 + .02 * dur); up = ramp(t, f0, f1)
             return p_start + (pp - p_start) * down + (p_end - pp) * up
@@ -264,14 +482,19 @@ class Engine(threading.Thread):
             now = time.perf_counter(); t = now - t0
             if t >= dur: break
             if not self.b.game_foreground(): break
-            dx = int(round(yaw_at(t) * cpd)) - sx; dy = int(round((pit_at(t) - p_start) * cpd)) - sy
+            dx = int(round(yaw_at(t) * cpd)) - sx; dy = int(round((pit_at(t) - p_start) * cpd)) + trim - sy
             if dx or dy: self.b.mouse_move(dx, dy); sx += dx; sy += dy
+            if vis and not measured and t >= f1:
+                measured = True
+                r = self.pitch_error(p_end)
+                if r and 1.5 <= abs(r[0]) <= 12.0:
+                    trim += int(round(r[0] * cpd)); self.log("pitch fix: saw %.1f, wanted %.1f" % (r[1], p_end))
             if "jump" and now >= jump_off: self.press("jump", False)
             self.travel_keys(yaw_at(max(0.0, t - lag)))
             if self.rmb and now >= up_at: self.b.mouse_button(False); self.rmb = False
             if (not self.rmb) and k0 <= t <= k1 and now >= nxt:
                 self.b.mouse_button(True); self.rmb = True; up_at = now + rng.uniform(.006, .013)
-                nxt += gen.next_interval(); clicks += 1
+                nxt = max(nxt + gen.next_interval(), now + 1.0 / gen.hi); clicks += 1      # never faster than cps_max
                 if first_click is None: first_click = now
                 last_click = now
             wake = now + 0.002
@@ -279,7 +502,7 @@ class Engine(threading.Thread):
             elif k0 <= t <= k1: wake = min(wake, nxt)
             self.wait_until(wake)
         # land exactly on the final pose so nothing drifts between segments
-        dx = int(round(yaw_at(dur) * cpd)) - sx; dy = int(round((pit_at(dur) - p_start) * cpd)) - sy
+        dx = int(round(yaw_at(dur) * cpd)) - sx; dy = int(round((pit_at(dur) - p_start) * cpd)) + trim - sy
         if dx or dy: self.b.mouse_move(dx, dy)
         if self.rmb: self.b.mouse_button(False); self.rmb = False
         self.press("jump", False); self.travel_keys(0.0)
@@ -293,7 +516,12 @@ class Engine(threading.Thread):
     def session(self):
         cfg = self.cfg; self.log("hold detected - running"); n = 0
         try:
-            self.zero_pitch(rng_fp := self.rng.uniform(20, 34))
+            start_fp = self.rng.uniform(20, 34); self.zero_pitch(start_fp)
+            if self.vision_on():
+                self._prev_view = None; self._frozen = 0
+                r = self.pitch_error(start_fp)
+                if r and 1.5 <= abs(r[0]) <= 25.0:
+                    self.move_counts(0, int(round(r[0] * self.cpd()))); self.log("start pitch fix: saw %.1f, wanted %.1f" % (r[1], start_fp))
             self.press("forward", True); self.press("sprint", True)
             self.sleep(cfg["runup_ms"] / 1000.0)
             first = True
@@ -317,6 +545,24 @@ class Engine(threading.Thread):
         self.move_counts(-total, 0)
         self.log("Test 180 done: you should have turned exactly half a circle and come back.")
 
+    def auto_calibrate(self):
+        self.log("Auto-calibrate: switching to the game in 3 s. Stand still, look LEVEL at the horizon, scene with objects.")
+        self.b.focus_game(); self.sleep(3.0)
+        f = self.cfg["sens"] * 0.6 + 0.2; base = 1.0 / (f ** 3 * 8 * 0.15)
+        sent = 0
+        try:
+            best, sent, q, ppd = calibrate_spin(self.b.grab_gray, lambda dx: self.b.mouse_move(dx, 0), base * self.cfg["mouse_scale"])
+            if ppd > 0: self.cfg["px_per_deg"] = round(ppd, 4)
+            new = best / 360.0 / base
+            self.cfg["mouse_scale"] = round(new, 4)
+            save_cfg(self.cfg)
+            self.log(f"Auto-calibrate OK: mouse scale = {new:.3f}, {ppd:.2f} px/deg (match quality {q:.2f}). Saved.")
+            self.log("@scale=%.4f" % new)
+        except Exception as e:
+            self.log("Auto-calibrate failed: %s" % e)
+        finally:
+            self.move_counts(-sent, 0)                          # back to the starting view
+
     def run(self):
         last_refresh = 0.0
         while not self.quit:
@@ -331,6 +577,7 @@ class Engine(threading.Thread):
                 while self.phys("key_direction") and not self.quit: time.sleep(0.02)
             if self.focus_request: self.focus_request = False; self.b.refresh(); self.b.focus_game()
             if self.test_request: self.test_request = False; self.test_turn()
+            if self.calib_request: self.calib_request = False; self.auto_calibrate()
             if self.armed and self.b.game_foreground() and self.phys("key_main"):
                 self.session()
                 while self.phys("key_main") and not self.quit: time.sleep(0.02)
@@ -385,10 +632,11 @@ def main():
 
     top = ttk.Frame(root); top.pack(fill="x", padx=12)
     armed = tk.BooleanVar(value=False)
-    def toggle_arm(): eng.armed = armed.get(); q.put("ARMED - hold %s inside the game" % cfg["key_main"] if eng.armed else "disarmed")
+    def toggle_arm(): eng.armed = armed.get(); backend.linear_mouse(eng.armed); q.put("ARMED - hold %s inside the game" % cfg["key_main"] if eng.armed else "disarmed")
     ttk.Checkbutton(top, text="ARMED", variable=armed, command=toggle_arm).pack(side="left")
     ttk.Button(top, text="Link / focus Minecraft", command=lambda: setattr(eng, "focus_request", True)).pack(side="left", padx=8)
-    ttk.Button(top, text="Test 180\u00b0 turn", command=lambda: (push(), setattr(eng, "test_request", True))).pack(side="left")
+    ttk.Button(top, text="Test 180\u00b0 turn", command=lambda: (push(), backend.linear_mouse(True), setattr(eng, "test_request", True))).pack(side="left")
+    ttk.Button(top, text="Auto-calibrate", command=lambda: (push(), backend.linear_mouse(True), setattr(eng, "calib_request", True))).pack(side="left", padx=8)
     ttk.Button(top, text="PANIC", command=lambda: (setattr(eng, "panic", True), eng.release_all())).pack(side="right")
 
     def row(parent, label, name, values=None, kind=str, width=8):
@@ -402,6 +650,9 @@ def main():
     lf = ttk.LabelFrame(root, text="Activation (same layout as the mod)"); lf.pack(fill="x", padx=12, pady=6)
     row(lf, "Hold = start (4BF opener)", "key_main", keys); row(lf, "Hold at start = 5BF opener / V = speed-4", "key_gain", keys)
     row(lf, "Hold = flats", "key_flats", keys); row(lf, "Toggle turn direction", "key_direction", keys); row(lf, "Panic (release everything)", "key_panic", keys)
+    vis_var = tk.BooleanVar(value=bool(cfg.get("vision", True)))
+    ttk.Checkbutton(root, text="Screen assist (pitch fix from the horizon + stop when the screen freezes)", variable=vis_var,
+                    command=lambda: (cfg.__setitem__("vision", vis_var.get()), save_cfg(cfg))).pack(anchor="w", padx=14)
     lf = ttk.LabelFrame(root, text="Clicks"); lf.pack(fill="x", padx=12, pady=6)
     row(lf, "CPS min", "cps_min", kind=float); row(lf, "CPS max", "cps_max", kind=float)
     lf = ttk.LabelFrame(root, text="Mouse / turn"); lf.pack(fill="x", padx=12, pady=6)
@@ -418,12 +669,15 @@ def main():
 
     def tick():
         while not q.empty():
-            logbox.insert("end", q.get() + "\n"); logbox.see("end")
+            m = q.get()
+            if m.startswith("@scale="):
+                vars_["mouse_scale"][0].set(float(m[7:])); save_cfg(cfg); continue
+            logbox.insert("end", m + "\n"); logbox.see("end")
         if backend.hwnd: status.config(text="Connected: " + backend.title, fg=OK)
         else: status.config(text="Minecraft / Lunar Client window not found", fg="#ff8f8f")
         root.after(150, tick)
     tick()
-    root.protocol("WM_DELETE_WINDOW", lambda: (setattr(eng, "quit", True), eng.release_all(), save_cfg(cfg), root.destroy()))
+    root.protocol("WM_DELETE_WINDOW", lambda: (setattr(eng, "quit", True), eng.release_all(), backend.linear_mouse(False), save_cfg(cfg), root.destroy()))
     root.mainloop()
 
 
