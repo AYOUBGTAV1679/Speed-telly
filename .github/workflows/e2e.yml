@@ -1,0 +1,39 @@
+name: E2E on Windows (stand-in game window)
+on:
+  push:
+    branches: [e2e-test]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  e2e:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt pygame
+      - name: Start stand-in game
+        shell: pwsh
+        run: |
+          $env:FAKE_SENS = "0.32"
+          Start-Process -FilePath python -ArgumentList "tools/fake_mc.py" -RedirectStandardOutput fake.out -RedirectStandardError fake.err
+          Start-Sleep -Seconds 8
+          Get-Content fake.out, fake.err -ErrorAction SilentlyContinue
+      - name: Run test
+        id: t
+        continue-on-error: true
+        run: python tools/e2e_test.py
+      - name: Publish results to branch e2e-results
+        if: always()
+        shell: pwsh
+        run: |
+          Copy-Item fake.out, fake.err e2e_out -ErrorAction SilentlyContinue
+          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          git checkout --orphan e2e-results
+          git rm -rf . -q 2>$null
+          Copy-Item -Recurse e2e_out out
+          git add out
+          git commit -m "e2e results" -q
+          git push -f origin e2e-results

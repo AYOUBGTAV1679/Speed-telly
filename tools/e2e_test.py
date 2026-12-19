@@ -1,0 +1,72 @@
+import json, os, sys, time, traceback
+sys.path.insert(0, ".")
+import speed_telly_bridge as stb
+
+OUT = "e2e_out"; os.makedirs(OUT, exist_ok=True)
+logs = []
+def log(m): logs.append(str(m)); print(m, flush=True)
+res = {"checks": {}, "notes": []}
+
+def truth():
+    for _ in range(50):
+        try:
+            with open("fake_state.json") as f: return json.load(f)
+        except Exception: time.sleep(0.05)
+    raise RuntimeError("no fake_state.json")
+
+def shot(name):
+    try:
+        import mss, mss.tools
+        with mss.mss() as s: mss.tools.to_png(*(lambda g: (g.rgb, g.size))(s.grab(s.monitors[1])), output=f"{OUT}/{name}.png")
+    except Exception as e: log(f"screenshot failed: {e}")
+
+def check(name, ok, detail): res["checks"][name] = {"ok": bool(ok), "detail": detail}; log(f"CHECK {name}: {'PASS' if ok else 'FAIL'} - {detail}")
+
+try:
+    b = stb.Win32Backend()
+    for _ in range(60):
+        if b.refresh(): break
+        time.sleep(0.5)
+    check("window_found", b.hwnd, b.title)
+    cfg = dict(stb.DEFAULTS); cfg["sens"] = 0.5                  # deliberately wrong: the fake game uses 0.32
+    eng = stb.Engine(b, cfg, log)
+    b.linear_mouse(True); b.focus_game(); time.sleep(1.5)
+    res["notes"].append(f"foreground after focus_game: {b.game_foreground()}; game focused (SDL): {truth().get('focused')}")
+    log(res["notes"][-1]); shot("0_start")
+
+    eng.zero_pitch(25); time.sleep(0.6); t0 = truth(); shot("1_before_calibration")
+    log(f"before calibration: asked 25, real pitch {t0['pitch']:.1f}")
+    check("uncalibrated_is_wrong", abs(t0["pitch"] - 25) > 8, f"real pitch {t0['pitch']:.1f} (wanted 25)")
+
+    eng.auto_calibrate(); time.sleep(0.6); shot("2_after_calibration")
+    exp = ((0.5 * .6 + .2) ** 3) / ((0.32 * .6 + .2) ** 3)
+    check("scale_measured", abs(cfg["mouse_scale"] - exp) / exp < 0.06, f"mouse_scale {cfg['mouse_scale']} expected {exp:.3f}")
+
+    eng.zero_pitch(25); time.sleep(0.6); t1 = truth(); shot("3_pitch25")
+    check("pitch_after_calibration", abs(t1["pitch"] - 25) < 3.0, f"real pitch {t1['pitch']:.2f} (wanted 25)")
+
+    y0 = truth()["yaw"]; eng.b.mouse_move(int(round(90 * eng.cpd())), 0); time.sleep(0.6); y1 = truth()["yaw"]
+    d = (y1 - y0 + 180) % 360 - 180
+    check("yaw_90_turn", abs(d - 90) < 3.0, f"turned {d:.1f} deg (wanted 90)")
+
+    if eng.vision_on():
+        r = eng.pitch_error(truth()["pitch"])
+        check("vision_pitch", r is not None and abs(r[0]) < 3.0, f"error vs real pitch: {None if r is None else round(r[0], 2)} (measured {None if r is None else round(r[1], 1)})")
+    else:
+        check("vision_pitch", False, "vision unavailable (mss/numpy missing?)")
+
+    eng.zero_pitch(27); time.sleep(0.3); yaw_ref = truth()["yaw"]
+    b.game_foreground = lambda: True                              # math test: do not depend on runner focus rules
+    for i in range(3):
+        eng.segment("opener4" if i == 0 else "speed", jump=False); time.sleep(0.4)
+        t = truth(); dy = (t["yaw"] - yaw_ref + 180) % 360 - 180
+        check(f"segment{i}", 12 <= t["pitch"] <= 42 and abs(dy) < 8, f"pitch {t['pitch']:.1f} (expect 20-34), yaw drift {dy:.1f}")
+    shot("4_after_segments")
+except Exception:
+    log(traceback.format_exc()); res["notes"].append("exception: " + traceback.format_exc()[-600:])
+finally:
+    try: b.linear_mouse(False)
+    except Exception: pass
+    res["pass"] = bool(res["checks"]) and all(c["ok"] for c in res["checks"].values())
+    json.dump(res, open(f"{OUT}/result.json", "w"), indent=2); open(f"{OUT}/log.txt", "w").write("\n".join(logs))
+    log("E2E RESULT: " + ("PASS" if res["pass"] else "FAIL"))
