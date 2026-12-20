@@ -65,12 +65,12 @@ class GeometryTests(unittest.TestCase):
         block = (0, 0, 0)
         # The player's feet position is passed; the eye is 1.62 blocks higher.
         cases = [
-            ((0.5, 0.0, -2.0), 0.0, 0.0, 2),       # from north, enter NORTH
-            ((0.5, 0.0, 3.0), 180.0, 0.0, 3),     # from south, enter SOUTH
-            ((-2.0, 0.0, 0.5), -90.0, 0.0, 4),    # from west, enter WEST
-            ((3.0, 0.0, 0.5), 90.0, 0.0, 5),      # from east, enter EAST
-            ((0.5, -2.0, 0.5), 0.0, -90.0, 0),    # from below, enter DOWN
-            ((0.5, 2.0, 0.5), 0.0, 90.0, 1),      # from above, enter UP
+            ((0.5, -1.12, -2.0), 0.0, 0.0, 2),    # eye at y=0.5, from north
+            ((0.5, -1.12, 3.0), 180.0, 0.0, 3),   # eye at y=0.5, from south
+            ((-2.0, -1.12, 0.5), -90.0, 0.0, 4),  # eye at y=0.5, from west
+            ((3.0, -1.12, 0.5), 90.0, 0.0, 5),    # eye at y=0.5, from east
+            ((0.5, -3.62, 0.5), 0.0, -90.0, 0),   # eye below, enter DOWN
+            ((0.5, 1.38, 0.5), 0.0, 90.0, 1),     # eye above, enter UP
         ]
         for pos, yaw, pitch, expected in cases:
             with self.subTest(pos=pos, yaw=yaw, pitch=pitch):
@@ -78,7 +78,7 @@ class GeometryTests(unittest.TestCase):
 
     def test_exact_face_validation_requires_coordinate_and_side(self):
         # Player on the south side, looking north at the south face of block (0,0,0).
-        state = DebugState(1.0, 0.5, 0.0, 3.0, 180.0, 0.0, (0, 0, 0), "", 1000)
+        state = DebugState(1.0, 0.5, -1.12, 3.0, 180.0, 0.0, (0, 0, 0), "", 1000)
         self.assertTrue(validate_face(state, Face((0, 0, 0), 3)))
         self.assertFalse(validate_face(state, Face((0, 0, 0), 2)))
         self.assertFalse(validate_face(state, Face((1, 0, 0), 3)))
