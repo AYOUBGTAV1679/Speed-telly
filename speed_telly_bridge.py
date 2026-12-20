@@ -206,7 +206,7 @@ class Controller:
                 if k.vkCode == 0x42:
                     if down and k.vkCode not in self.hotkey_down:
                         self.hotkey_down.add(k.vkCode)
-                        threading.Thread(target=self.start_play,daemon=True).start()
+                        self.start_play()
                     elif up and k.vkCode in self.hotkey_down:
                         self.hotkey_down.discard(k.vkCode)
                         self.stop_mod_playback()
