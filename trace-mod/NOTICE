@@ -1,0 +1,21 @@
+Speed Telly Mod 1.6.37
+Copyright (C) 2026 DanielAtias
+
+Original developer: DanielAtias
+Playtester: GriGlow
+Security guardian: aliaggah
+
+The original mod is licensed under the GNU General Public License,
+version 3 only. See LICENSE. Under section 7(b), redistributions of the
+mod or substantial portions of it must preserve the original developer
+attribution above in the accompanying legal notices. Under section 7(c),
+the origin of the original material must not be misrepresented.
+
+The English and Brazilian Portuguese credits screen also includes the
+author's personal request about livestreaming. That request adds no
+condition to the GPL license.
+
+The Forge source archive includes Nunito for generating the credit artwork.
+Its SIL Open Font License 1.1 is in art/inputs/nunito-ofl.txt.
+The Gradle wrapper is distributed under the Apache License 2.0, included
+in LICENSES/Apache-2.0.txt in the source archive.
