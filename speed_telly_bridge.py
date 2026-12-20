@@ -595,7 +595,9 @@ class Engine(threading.Thread):
             len(sg), sum(x["dur"] for x in sg) / len(sg), sum(len(x["clicks"]) for x in sg) / len(sg), path))
 
     def copy_on(self):
-        return bool(self.cfg.get("copy_mod")) and bool(self.profile)
+        # Recorded replay needs per-tick mod telemetry; in no-mod mode use the
+        # live F3 face-target path instead of falling back to blind replay.
+        return bool(self.cfg.get("copy_mod")) and bool(self.profile) and self.link_ok()
 
     def pick_replay(self, first):
         sg = self.profile["segments"]
