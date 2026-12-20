@@ -94,6 +94,7 @@ class Controller:
         with self.lock:
             if not self.recording:
                 if self.playing: return
+                self.profile=PROFILE
                 self.events=[]; self.started=time.perf_counter(); self.last_move=None
                 self.recording=True
                 self.say("جارٍ التسجيل… اضغط R مرة ثانية للحفظ")
