@@ -44,6 +44,10 @@ def diag():
     u.EnumWindows(EP(cb), 0); lines.append(f"{len(wins)} titled top-level windows: " + " ; ".join(w for w in wins if w.startswith("V") or "ine" in w or "ython" in w or "fake" in w.lower() or "pygame" in w.lower()))
     for l in lines: print("::notice::DIAG " + l, flush=True)
 
+import subprocess
+env = dict(os.environ, FAKE_SENS="0.32")
+game = subprocess.Popen([sys.executable, "tools/fake_mc.py"], env=env, stdout=open(f"{OUT}/fake.out", "w"), stderr=open(f"{OUT}/fake.err", "w"))
+time.sleep(6)
 try:
     diag()
     b = stb.Win32Backend()
@@ -94,6 +98,9 @@ finally:
     json.dump(res, open(f"{OUT}/result.json", "w"), indent=2); open(f"{OUT}/log.txt", "w").write("\n".join(logs))
     log("E2E RESULT: " + ("PASS" if res["pass"] else "FAIL"))
     print("::notice::E2E RESULT: " + ("PASS" if res["pass"] else "FAIL"), flush=True)
+    try:
+        game.terminate()
+    except Exception: pass
     try:
         for n in res["notes"]: print("::notice::NOTE " + n.replace("\n", " | ")[:400], flush=True)
         stb.U32.PostMessageW(b.hwnd, 0x10, 0, 0)               # close the stand-in game window
