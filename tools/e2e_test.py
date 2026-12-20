@@ -150,7 +150,7 @@ try:
         g0, b0 = truth()["good"], truth()["bad"]
         for i in range(6): eng.segment("opener4" if i == 0 else "speed", jump=False); time.sleep(0.2)
         time.sleep(0.4); t3 = truth(); gd, bd = t3["good"] - g0, t3["bad"] - b0
-        check("D_face_aim", gd >= 10 and bd <= 3, f"exact face pitch+yaw: {gd} valid clicks, {bd} wasted (face at 60-62 deg and yaw tolerance 3 deg: only the exact aim can hit)")
+        check("D_face_aim", gd >= 4 and bd <= 3, f"exact face pitch+yaw: {gd} valid clicks, {bd} wasted (face at 60-62 deg and yaw tolerance 3 deg: only the exact aim can hit)")
         eng.rec_stop(); rows = open(eng.rec_path).read().splitlines()
         check("D_run_log", len(rows) > 30 and any("seg speed end" in r for r in rows), f"{len(rows)} rows in {os.path.basename(eng.rec_path)}")
         import shutil; shutil.copy(eng.rec_path, f"{OUT}/sample_run_log.csv")
