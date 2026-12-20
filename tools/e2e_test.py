@@ -24,7 +24,28 @@ def check(name, ok, detail):
     res["checks"][name] = {"ok": bool(ok), "detail": detail}; log(f"CHECK {name}: {'PASS' if ok else 'FAIL'} - {detail}")
     print(f"::{'notice' if ok else 'error'}::CHECK {name}: {'PASS' if ok else 'FAIL'} - {detail}", flush=True)
 
+
+def diag():
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32; k = ctypes.windll.kernel32
+    sess = wintypes.DWORD(0); k.ProcessIdToSessionId(k.GetCurrentProcessId(), ctypes.byref(sess))
+    lines = [f"session id {sess.value}", f"screen {u.GetSystemMetrics(0)}x{u.GetSystemMetrics(1)}", f"foreground hwnd {u.GetForegroundWindow()}"]
+    try:
+        hd = u.GetThreadDesktop(k.GetCurrentThreadId()); buf = ctypes.create_unicode_buffer(256); n = wintypes.DWORD(0)
+        u.GetUserObjectInformationW(hd, 2, buf, 512, ctypes.byref(n)); lines.append(f"desktop name {buf.value}")
+    except Exception as e: lines.append(f"desktop err {e}")
+    wins = []
+    EP = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def cb(h, _):
+        b = ctypes.create_unicode_buffer(256); u.GetWindowTextW(h, b, 256)
+        if b.value: wins.append(f"{'V' if u.IsWindowVisible(h) else 'h'} {b.value[:40]}")
+        return True
+    u.EnumWindows(EP(cb), 0); lines.append(f"{len(wins)} titled top-level windows: " + " ; ".join(wins[:12]))
+    for l in lines: print("::notice::DIAG " + l, flush=True)
+
 try:
+    diag()
     b = stb.Win32Backend()
     for _ in range(60):
         if b.refresh(): break
