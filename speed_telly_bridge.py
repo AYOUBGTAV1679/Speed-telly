@@ -4,7 +4,7 @@ from ctypes import wintypes
 import json, os, threading, time, zlib
 from pathlib import Path
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, filedialog
 
 if os.name != "nt":
     raise SystemExit("SpeedTellyBridge requires Windows.")
@@ -65,6 +65,7 @@ class Controller:
         self.ui=ui
         self.lock=threading.RLock()
         self.events=[]
+        self.profile=PROFILE
         self.recording=False
         self.playing=False
         self.stop_play=threading.Event()
@@ -109,10 +110,10 @@ class Controller:
     def start_play(self):
         with self.lock:
             if self.playing or self.recording: return
-            if not PROFILE.exists():
+            if not self.profile.exists():
                 self.say("لا يوجد تسجيل محفوظ. اضغط R أولاً.")
                 return
-            try: data=json.loads(zlib.decompress(PROFILE.read_bytes()))
+            try: data=json.loads(zlib.decompress(self.profile.read_bytes()))
             except Exception as e:
                 self.say("ملف التسجيل تالف: "+str(e)); return
             events=data.get("events",[])
