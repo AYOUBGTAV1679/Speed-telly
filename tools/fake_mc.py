@@ -21,6 +21,8 @@ NB = 120                                           # 3-degree bins around the fu
 present = rs.rand(NB) < 0.55
 height = rs.randint(10, 70, NB)
 colour = rs.randint(40, 230, (NB, 3))
+noise = rs.randn(720) * 14.0                       # unique ground detail every 0.5 degrees (no repeats inside 360)
+sky_noise = rs.randn(720) * 5.0
 yaw = 0.0; pitch = 0.0
 u = np.arange(W) - W / 2 + 0.5
 rows = (np.arange(H) + 0.5)[:, None]
@@ -35,8 +37,9 @@ def render():
     yh = H / 2 - F * math.tan(math.radians(p))
     img = np.zeros((H, W, 3), np.float32)
     sky = rows < yh
-    sky_c = np.array([150, 195, 245], np.float32)[None, None, :] - rows[:, :, None] * 0.15
-    ground_tex = 18 * np.sin(cy[None, :] * 1.7 + rows * 0.9) + 10 * np.sin(cy[None, :] * 0.37)
+    sky_c = np.array([150, 195, 245], np.float32)[None, None, :] - rows[:, :, None] * 0.15 + sky_noise[nb][None, :, None]
+    nb = (np.floor((cy % 360) / 0.5).astype(int)) % 720
+    ground_tex = noise[nb][None, :] + 6 * np.sin(rows * 0.9)
     ground = np.array([60, 125, 50], np.float32)[None, None, :] + ground_tex[:, :, None]
     img[:] = np.where(sky[:, :, None], sky_c, ground)
     h = height[bins][None, :]
