@@ -115,6 +115,12 @@ class Controller:
         while True:
             command = self.command_queue.get()
             try:
+                if command == "START_PLAY":
+                    self.start_play()
+                    continue
+                if command == "STOP_PLAY":
+                    self.stop_mod_playback()
+                    continue
                 reply = self.send_mod_command(command)
                 if command == "START":
                     if reply.startswith("OK"):
@@ -206,10 +212,10 @@ class Controller:
                 if k.vkCode == 0x42:
                     if down and k.vkCode not in self.hotkey_down:
                         self.hotkey_down.add(k.vkCode)
-                        self.start_play()
+                        self.command_queue.put("START_PLAY")
                     elif up and k.vkCode in self.hotkey_down:
                         self.hotkey_down.discard(k.vkCode)
-                        self.stop_mod_playback()
+                        self.command_queue.put("STOP_PLAY")
                     return 1
                 if (down or up) and k.vkCode != 0x52: self.add("k",int(k.vkCode),down)
         return CallNextHookEx(None,nCode,wParam,lParam)
