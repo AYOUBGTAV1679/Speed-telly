@@ -20,7 +20,9 @@ def shot(name):
         with mss.mss() as s: mss.tools.to_png(*(lambda g: (g.rgb, g.size))(s.grab(s.monitors[1])), output=f"{OUT}/{name}.png")
     except Exception as e: log(f"screenshot failed: {e}")
 
-def check(name, ok, detail): res["checks"][name] = {"ok": bool(ok), "detail": detail}; log(f"CHECK {name}: {'PASS' if ok else 'FAIL'} - {detail}")
+def check(name, ok, detail):
+    res["checks"][name] = {"ok": bool(ok), "detail": detail}; log(f"CHECK {name}: {'PASS' if ok else 'FAIL'} - {detail}")
+    print(f"::{'notice' if ok else 'error'}::CHECK {name}: {'PASS' if ok else 'FAIL'} - {detail}", flush=True)
 
 try:
     b = stb.Win32Backend()
@@ -70,3 +72,8 @@ finally:
     res["pass"] = bool(res["checks"]) and all(c["ok"] for c in res["checks"].values())
     json.dump(res, open(f"{OUT}/result.json", "w"), indent=2); open(f"{OUT}/log.txt", "w").write("\n".join(logs))
     log("E2E RESULT: " + ("PASS" if res["pass"] else "FAIL"))
+    print("::notice::E2E RESULT: " + ("PASS" if res["pass"] else "FAIL"), flush=True)
+    try:
+        for n in res["notes"]: print("::notice::NOTE " + n.replace("\n", " | ")[:400], flush=True)
+        stb.U32.PostMessageW(b.hwnd, 0x10, 0, 0)               # close the stand-in game window
+    except Exception: pass

@@ -27,13 +27,14 @@ jobs:
         run: python tools/e2e_test.py
       - name: Publish results to branch e2e-results
         if: always()
-        shell: pwsh
+        shell: bash
         run: |
-          Copy-Item fake.out, fake.err e2e_out -ErrorAction SilentlyContinue
-          git config user.name "ci"; git config user.email "ci@users.noreply.github.com"
+          sleep 3
+          mkdir -p e2e_out
+          cp fake.out fake.err e2e_out/ 2>/dev/null || true
+          git config user.name ci; git config user.email ci@users.noreply.github.com
           git checkout --orphan e2e-results
-          git rm -rf . -q 2>$null
-          Copy-Item -Recurse e2e_out out
-          git add out
-          git commit -m "e2e results" -q
-          git push -f origin e2e-results
+          git rm -rf . -q || true
+          mkdir -p out; cp -r e2e_out/. out/
+          git add out; git commit -q -m "e2e results"
+          git push -q -f origin e2e-results
