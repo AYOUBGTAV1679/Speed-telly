@@ -1,0 +1,10 @@
+[{
+  "modid": "sprintbridge",
+  "name": "Speed Telly Mod",
+  "description": "Hold a key to run a timed sprint, jump and bridge sequence.",
+  "version": "${version}",
+  "mcversion": "${mcversion}",
+  "authorList": ["DanielAtias"],
+  "credits": "GriGlow (playtester), aliaggah (security guardian)",
+  "url": "https://github.com/DanielAtiasYT/speed-telly"
+}]

@@ -1,0 +1,48 @@
+name: Build Speed Telly trace jar (Forge 1.8.9)
+on:
+  push:
+    branches: [trace-mod, mod-copy]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+      - name: Build with Gradle 2.7 + ForgeGradle 2.1
+        run: |
+          set +e
+          curl -sL https://services.gradle.org/distributions/gradle-2.7-bin.zip -o g.zip && unzip -q g.zip
+          cd trace-mod
+          for attempt in 1 2 3; do
+            echo "== attempt $attempt" | tee -a ../build.log
+            ../gradle-2.7/bin/gradle setupCiWorkspace build --no-daemon --stacktrace 2>&1 | tee -a ../build.log
+            ls build/libs/*.jar >/dev/null 2>&1 && break
+            sleep 60
+          done
+          ls -la build/libs 2>/dev/null
+          ls build/libs/*.jar >/dev/null 2>&1
+      - name: Upload jar to the release
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p rel
+          cp "trace-mod/build/libs/speed-telly-mod-1.7.13+forge1.8.9.jar" rel/SpeedTelly-TRACE-forge1.8.9.jar
+          gh release view latest >/dev/null 2>&1 || gh release create latest --target main --title "Latest build" --notes "Setup: LINK-SETUP-AR.md"
+          gh release upload latest rel/* --clobber
+      - name: Publish build log to branch trace-build
+        if: always()
+        run: |
+          mkdir -p out; tail -n 80 build.log > out/build-tail.log 2>/dev/null; head -n 120 build.log > out/build-head.log 2>/dev/null
+          grep -n -E "FAILED|What went wrong|Could not|error:|Exception" -A 5 build.log | head -150 > out/errors.txt 2>/dev/null
+          ls -la trace-mod/build/libs > out/libs.txt 2>&1
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git checkout --orphan trace-build; git rm -rf . -q || true
+          git add out -f; git commit -q -m "trace build log"; git push -q -f origin trace-build
