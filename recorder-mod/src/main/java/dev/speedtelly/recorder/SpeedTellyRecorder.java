@@ -2,6 +2,7 @@ package dev.speedtelly.recorder;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
@@ -30,7 +31,7 @@ public class SpeedTellyRecorder {
     private KeyBinding toggle;
     private boolean recording;
     private long startNanos;
-    private final JsonArray events = new JsonArray();
+    private JsonArray events = new JsonArray();
     private final boolean[] lastMouse = new boolean[3];
     private final boolean[] lastKeys = new boolean[7];
     private float lastYaw, lastPitch;
@@ -53,7 +54,7 @@ public class SpeedTellyRecorder {
 
     private void startRecording() {
         if (mc.thePlayer == null || mc.theWorld == null) return;
-        while (events.size() > 0) events.remove(0);
+        events = new JsonArray();
         recording = true;
         startNanos = System.nanoTime();
         for (int i = 0; i < 3; i++) lastMouse[i] = Mouse.isButtonDown(i);
@@ -88,12 +89,12 @@ public class SpeedTellyRecorder {
 
     private void add(String type, Object... values) {
         JsonArray row = new JsonArray();
-        row.add((System.nanoTime() - startNanos) / 1000000.0);
-        row.add(type);
+        row.add(new JsonPrimitive((System.nanoTime() - startNanos) / 1000000.0));
+        row.add(new JsonPrimitive(type));
         for (Object value : values) {
-            if (value instanceof Boolean) row.add((Boolean) value);
-            else if (value instanceof Number) row.add((Number) value);
-            else row.add(String.valueOf(value));
+            if (value instanceof Boolean) row.add(new JsonPrimitive((Boolean) value));
+            else if (value instanceof Number) row.add(new JsonPrimitive((Number) value));
+            else row.add(new JsonPrimitive(String.valueOf(value)));
         }
         events.add(row);
     }
