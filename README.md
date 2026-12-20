@@ -1,38 +1,24 @@
-# Speed Telly Bridge (Windows Controller)
+# SpeedTellyBridge
 
-External controller for Minecraft Java 1.8.9 (Lunar Client / vanilla). Sends keyboard and mouse input through Windows; it does not inject code into the game.
-
-The standalone path now reads the vanilla **F3 debug overlay** to obtain player XYZ, exact yaw/pitch, and the block under the crosshair. It calculates the intended BridgeAim face and only sends a placement click when the live F3 target block and inferred hit side match that exact face. If the debug information cannot be read, it stops instead of sending blind clicks.
-
-## Before starting
-
-1. Use Minecraft Java 1.8.9 in a world where this kind of automation is allowed.
-2. Press **F3** and keep the debug overlay visible. The left side must show `XYZ`, `Facing` with yaw/pitch, and `Looking at` when the crosshair points at a block. Do not use reduced debug information.
-3. In the app, set the same Minecraft mouse sensitivity and press **Auto-calibrate** while the F3 overlay is visible. Calibration measures real camera rotation from the game's displayed yaw.
-4. Stand on the starting block, face the bridge direction, and hold **B** to start.
-
-F3 must remain visible during the sequence. No Forge, Weave, or Speed Telly mod is needed for the standalone path. The optional StbLink path can still provide higher-frequency in-game telemetry.
+Standalone Windows input recorder and replay controller for Minecraft Java 1.8.9 (including Lunar Client). It does not require a Minecraft mod, Forge, Weave, OCR, F3, or camera aiming.
 
 ## Controls
 
-- Hold **B** to start a sequence.
-- Hold **V** at start for the 5BF opener.
-- Hold **N** for flats.
-- Press **]** to switch turn direction.
-- Hold **End** for panic stop.
+- Press **R** once to start recording your real keyboard and mouse input.
+- Press **R** again to stop and save the recording.
+- Hold **B** to replay the saved input sequence.
+- Release **B** at any time to stop playback and release synthetic keys and mouse buttons immediately.
 
-Use only in singleplayer / your own world or where the server allows it.
+The app records keyboard key-down/up events, relative mouse movement, mouse buttons, wheel events, and their timing. Recordings are stored in `%LOCALAPPDATA%\SpeedTellyBridge\last-recording.stbr`.
 
-## Tests and limitations
+## Important limitations
 
-The Windows CI tests cover F3 text parsing, Minecraft 1.8.9 face geometry, ray-to-block-face checks, and the existing stand-in game regression. They do not replace a real Lunar Client 1.8.9 test. OCR timing and actual block placement still need to be verified in the user's game window.
+This is timed input replay, not game-state automation. It does not inspect the world, read coordinates, aim at blocks, or correct the camera. Replay results depend on matching starting position, game focus, sensitivity, FPS, latency, and in-game conditions. Test in a safe singleplayer world first. Windows hooks observe input globally; the app does not suppress your physical input while recording.
+
+## Build
+
+`py -3 speed_telly_bridge.py`
+
+For a standalone executable, use the GitHub Actions workflow. The app uses only the Python standard library plus Tkinter; no OCR or third-party runtime dependencies are required.
 
 Based on Speed Telly by DanielAtias (GPL-3.0). See NOTICE.txt.
-
-## Get the exe
-
-Open **Actions → Build Windows exe → latest run → Artifacts → SpeedTellyBridge-exe**.
-
-## Run from source
-
-`py -3 -m pip install -r requirements.txt` then `py -3 speed_telly_bridge.py`.
