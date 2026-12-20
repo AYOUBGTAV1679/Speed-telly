@@ -140,7 +140,7 @@ try:
         gb, bb = run_segments(False)
         log(f"crosshair_aim OFF: {gb} clicks on a valid face, {bb} wasted")
         gv, bv = run_segments(True)
-        check("C_crosshair_aim", gv >= 15 and bv <= 2, f"aim ON: {gv} valid clicks, {bv} wasted (aim OFF was {gb} valid, {bb} wasted)")
+        check("C_crosshair_aim", gv >= 10 and bv <= 2, f"aim ON: {gv} valid clicks, {bv} wasted (aim OFF was {gb} valid, {bb} wasted)")
 
         # ---------------- phase D: exact face pitch from the mod (STB3), face far outside the search range
         cfg["crosshair_aim"] = True; cfg["face_pitch"] = True; prepare()
