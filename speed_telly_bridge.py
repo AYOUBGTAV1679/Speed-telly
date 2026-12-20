@@ -136,7 +136,9 @@ class Controller:
                 elif kind=="m":
                     dx,dy=ev[2],ev[3]; self.mouse(MOUSEEVENTF_MOVE,dx,dy)
                 elif kind=="b":
-                    flag=ev[2]; down=bool(ev[3]); self.mouse(flag,0,0)
+                    flag=ev[2]; down=bool(ev[3])
+                    upflag={MOUSEEVENTF_LEFTDOWN:MOUSEEVENTF_LEFTUP,MOUSEEVENTF_RIGHTDOWN:MOUSEEVENTF_RIGHTUP,MOUSEEVENTF_MIDDLEDOWN:MOUSEEVENTF_MIDDLEUP}.get(flag,flag)
+                    self.mouse(flag if down else upflag,0,0)
                     (held_mouse.add if down else held_mouse.discard)(flag)
                 elif kind=="w": self.mouse(MOUSEEVENTF_WHEEL,0,0,ev[2])
         finally:
@@ -161,7 +163,8 @@ class Controller:
             if not (k.flags & LLKHF_INJECTED):
                 down=wParam in (WM_KEYDOWN,WM_SYSKEYDOWN)
                 up=wParam in (WM_KEYUP,WM_SYSKEYUP)
-                if k.vkCode==0x52 and down: self.toggle_record()
+                if k.vkCode==0x52:
+                    if down: self.toggle_record()
                 elif k.vkCode==0x42:
                     if down: self.start_play()
                     elif up:
