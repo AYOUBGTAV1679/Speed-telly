@@ -521,7 +521,7 @@ class Engine(threading.Thread):
         self.screen_reader = None
         if hasattr(self.b, "grab_rgb"):
             try:
-                self.screen_reader = ScreenStateReader(self.b.grab_rgb, self.log, interval=0.12)
+                self.screen_reader = ScreenStateReader(self.b.grab_rgb, self.log, interval=0.08)
                 self.screen_reader.start()
             except Exception as exc:
                 self.log("F3 screen reader could not start: %s" % exc)
@@ -773,7 +773,7 @@ class Engine(threading.Thread):
 
     def screen_face_aim(self, series, index, candidate_index=0):
         """Return one exact target (pitch,yaw,Face) using the same five-face layout as BridgeAim."""
-        s = self.screen_state(max_age=0.65)
+        s = self.screen_state(max_age=0.28)
         if not s or self.ledge is None or self.outward is None or index >= 5:
             return None
         face = screen_face_for(series, self.ledge, self.outward, index)
@@ -784,7 +784,8 @@ class Engine(threading.Thread):
         return pitch, yaw, face, len(candidates)
 
     def screen_crosshair_ok(self, face):
-        s = self.screen_state(max_age=0.45)
+        # Placement requires a very recent F3 frame; stale camera/target data is unsafe.
+        s = self.screen_state(max_age=0.20)
         return bool(s and face is not None and screen_validate_face(s, face))
 
     def face_pitch(self, series):
@@ -1121,7 +1122,7 @@ class Engine(threading.Thread):
                         if abs(e) <= 25.0:
                             xtrim += int(round(max(-3.0, min(3.0, 0.4 * e)) * cpd))
                 else:
-                    s = self.screen_state(max_age=0.65)
+                    s = self.screen_state(max_age=0.28)
                     v = self.screen_face_aim(series, screen_face_index, screen_candidate_index)
                     if s and v is not None:
                         pp_box[0], yaw_t, current_screen_face, candidate_count = v
