@@ -1,0 +1,1 @@
+[{"modid":"speedtellyrecorder","name":"SpeedTelly Recorder","description":"Records in-game movement and camera input for SpeedTellyBridge.","version":"${version}","mcversion":"${mcversion}","authorList":["SpeedTellyBridge contributors"],"clientSideOnly":true}]
