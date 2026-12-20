@@ -72,7 +72,16 @@ public class SpeedTellyRecorder {
         lastYaw = mc.thePlayer.rotationYaw;
         lastPitch = mc.thePlayer.rotationPitch;
         pendingMouseX = pendingMouseY = 0.0;
-        for (int i = 0; i < 7; i++) lastKeys[i] = keyState(i);
+        int[] startKeys = movementKeyCodes();
+        for (int i = 0; i < 7; i++) {
+            lastKeys[i] = keyState(i);
+            // Record keys already held at the exact start edge; otherwise their key-down
+            // transition happened before recording and playback would never see it.
+            if (lastKeys[i]) add("k", startKeys[i], true);
+        }
+        for (int i = 0; i < 3; i++) {
+            if (lastMouse[i]) add("b", i == 0 ? 2 : i == 1 ? 8 : 32, true);
+        }
         mc.thePlayer.addChatMessage(new net.minecraft.util.ChatComponentText("§c● RECORDING §7— press R again to save"));
     }
 
@@ -135,7 +144,7 @@ public class SpeedTellyRecorder {
         if (mouseX != 0 || mouseY != 0) add("m", mouseX, mouseY);
         lastYaw = yaw;
         lastPitch = pitch;
-        int[] virtualKeys = {mc.gameSettings.keyBindForward.getKeyCode(), mc.gameSettings.keyBindBack.getKeyCode(), mc.gameSettings.keyBindLeft.getKeyCode(), mc.gameSettings.keyBindRight.getKeyCode(), mc.gameSettings.keyBindJump.getKeyCode(), mc.gameSettings.keyBindSprint.getKeyCode(), mc.gameSettings.keyBindSneak.getKeyCode()};
+        int[] virtualKeys = movementKeyCodes();
         for (int i = 0; i < virtualKeys.length; i++) {
             boolean down = keyState(i);
             if (down != lastKeys[i]) add("k", virtualKeys[i], down);
@@ -232,6 +241,14 @@ public class SpeedTellyRecorder {
         if ("s".equals(type) && mc.thePlayer != null) {
             mc.thePlayer.rotationYaw = row.get(2).getAsFloat();
             mc.thePlayer.rotationPitch = row.get(3).getAsFloat();
+            // The snapshot is authoritative: restore all movement-key states every tick.
+            // This prevents a missed edge or a key-state reset by Minecraft from freezing replay.
+            if (row.size() >= 15) {
+                int[] keys = movementKeyCodes();
+                for (int i = 0; i < 7; i++) {
+                    KeyBinding.setKeyBindState(keys[i], row.get(8 + i).getAsBoolean());
+                }
+            }
         } else if ("k".equals(type)) {
             KeyBinding.setKeyBindState(row.get(2).getAsInt(), row.get(3).getAsBoolean());
         } else if ("b".equals(type)) {
@@ -252,6 +269,18 @@ public class SpeedTellyRecorder {
         KeyBinding.setKeyBindState(mc.gameSettings.keyBindSneak.getKeyCode(), false);
         KeyBinding.setKeyBindState(mc.gameSettings.keyBindAttack.getKeyCode(), false);
         KeyBinding.setKeyBindState(mc.gameSettings.keyBindUseItem.getKeyCode(), false);
+    }
+
+    private int[] movementKeyCodes() {
+        return new int[] {
+            mc.gameSettings.keyBindForward.getKeyCode(),
+            mc.gameSettings.keyBindBack.getKeyCode(),
+            mc.gameSettings.keyBindLeft.getKeyCode(),
+            mc.gameSettings.keyBindRight.getKeyCode(),
+            mc.gameSettings.keyBindJump.getKeyCode(),
+            mc.gameSettings.keyBindSprint.getKeyCode(),
+            mc.gameSettings.keyBindSneak.getKeyCode()
+        };
     }
 
     private boolean keyState(int index) {
