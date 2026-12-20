@@ -128,6 +128,19 @@ try:
             t = truth(); dy = (t["yaw"] - yaw_ref2 + 180) % 360 - 180
             check(f"B_segment{i}", 15 <= t["pitch"] <= 38 and abs(dy) < 3, f"pitch {t['pitch']:.1f}, yaw drift {dy:.2f}")
         shot("5_link_phase_end")
+
+        # ---------------- phase C: crosshair aiming (STB2 packet: block under the crosshair)
+        def run_segments(aim):
+            cfg["crosshair_aim"] = aim; prepare()
+            json.dump({"yaw": truth()["yaw"]}, open("fake_fwd.json", "w")); time.sleep(0.3)
+            eng.init_bridge(); eng.yaw_ref = None; eng.zero_pitch(27); time.sleep(0.3)
+            g0, b0 = truth()["good"], truth()["bad"]
+            for i in range(5): eng.segment("opener4" if i == 0 else "speed", jump=False); time.sleep(0.2)
+            time.sleep(0.4); t2 = truth(); return t2["good"] - g0, t2["bad"] - b0
+        gb, bb = run_segments(False)
+        log(f"crosshair_aim OFF: {gb} clicks on a valid face, {bb} wasted")
+        gv, bv = run_segments(True)
+        check("C_crosshair_aim", gv >= 15 and bv <= 2, f"aim ON: {gv} valid clicks, {bv} wasted (aim OFF was {gb} valid, {bb} wasted)")
 except Exception:
     log(traceback.format_exc()); res["notes"].append("exception: " + traceback.format_exc()[-600:])
 finally:

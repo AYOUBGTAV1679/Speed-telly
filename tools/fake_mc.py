@@ -23,7 +23,7 @@ height = rs.randint(10, 70, NB)
 colour = rs.randint(40, 230, (NB, 3))
 noise = rs.randn(720) * 14.0                       # unique ground detail every 0.5 degrees (no repeats inside 360)
 sky_noise = rs.randn(720) * 5.0
-yaw = 0.0; pitch = 0.0
+yaw = 0.0; pitch = 0.0; good = bad = 0
 u = np.arange(W) - W / 2 + 0.5
 rows = (np.arange(H) + 0.5)[:, None]
 clock = pygame.time.Clock()
@@ -51,21 +51,35 @@ def render():
     img[H - 14:H - 2, W // 2 - 60:W // 2 + 60] = 70
     return np.clip(img, 0, 255).astype(np.uint8)
 
+OUT = {0: (3, (0, 1)), 1: (4, (-1, 0)), 2: (2, (0, -1)), 3: (5, (1, 0))}
+def forward_yaw():
+    try: return float(json.load(open("fake_fwd.json"))["yaw"])
+    except Exception: return 0.0
+def crosshair():
+    F = forward_yaw(); side, (ox, oz) = OUT[int(round((F % 360) / 90)) % 4]
+    d = ((yaw - (F + 180)) + 180) % 360 - 180
+    ok = abs(d) < 20 and 72 <= pitch <= 78
+    return ok, (ox, 64, oz), side
+
 running = True
 while running:
     for e in pygame.event.get():
         if e.type == pygame.QUIT: running = False
+        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 3:
+            if crosshair()[0]: good += 1
+            else: bad += 1
     dx, dy = pygame.mouse.get_rel()
     yaw = (yaw + dx * DPC) % 360
     pitch = max(-90.0, min(90.0, pitch + dy * DPC))
     surf = pygame.surfarray.make_surface(render().swapaxes(0, 1))
     screen.blit(pygame.transform.scale(surf, (WIN_W, WIN_H)), (0, 0)); pygame.display.flip()
     try:
-        with open(state_path, "w") as f: json.dump({"yaw": yaw, "pitch": pitch, "t": time.time(), "focused": bool(pygame.key.get_focused())}, f)
+        with open(state_path, "w") as f: json.dump({"yaw": yaw, "pitch": pitch, "t": time.time(), "focused": bool(pygame.key.get_focused()), "good": good, "bad": bad}, f)
     except OSError:
         pass                                           # reader had the file open this frame; next frame wins
     if os.environ.get("FAKE_LINK", "1") == "1":
         seq += 1
-        try: usock.sendto(f"STB1 {yaw:.4f} {pitch:.4f} 0 {seq}".encode(), ("127.0.0.1", 25577))
+        ok, blk, side = crosshair()
+        try: usock.sendto(f"STB2 {yaw:.4f} {pitch:.4f} 0 {seq} 0.5 65.0 0.5 1 {1 if ok else 0} {blk[0]} {blk[1]} {blk[2]} {side if ok else -1}".encode(), ("127.0.0.1", 25577))
         except OSError: pass
     clock.tick(60)

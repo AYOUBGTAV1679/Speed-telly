@@ -1,7 +1,7 @@
 name: E2E on Windows (stand-in game window)
 on:
   push:
-    branches: [e2e-test, link-mod]
+    branches: [e2e-test, link-mod, link-v2]
   workflow_dispatch:
 permissions:
   contents: write
