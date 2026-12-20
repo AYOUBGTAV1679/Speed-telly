@@ -1,7 +1,7 @@
 name: Build Speed Telly trace jar (Forge 1.8.9)
 on:
   push:
-    branches: [trace-mod]
+    branches: [trace-mod, mod-copy]
   workflow_dispatch:
 permissions:
   contents: write

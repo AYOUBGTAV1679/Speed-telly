@@ -41,6 +41,8 @@ DEFAULTS = {
     # mouse
     "sens": 0.5,          # vanilla options.txt mouseSensitivity (0.5 = 100%)
     "mouse_scale": 1.0,   # fine tune with the "Test 180" button
+    "copy_mod": False,      # copy the movement recorded from the original mod (Record mod, then tick this)
+    "profile_path": "",
     "align_yaw": True,      # face the bridge axis exactly at the start of a sequence
     "face_pitch": True,     # exact per-face pitch from the mod (raycast), like BridgeAim in the original mod
     "crosshair_aim": True,  # with the link: search the pitch and click only while the crosshair is on a valid face
@@ -217,12 +219,74 @@ def calibrate_spin(grab, move, cpd_est, step_deg=2.0, settle=0.035):
     return best, sent, quality, ppd
 
 
+# ---------------------------------------------------------------- recording the original mod's movement -> profile
+def _wrap180(d): return (d + 180.0) % 360.0 - 180.0
+
+
+def edge_dist(pos, out):
+    """Distance from the player to the far edge of the block under the feet, along the travel direction."""
+    x, _, z = pos; ox, oz = out
+    c, o = (x, ox) if ox else (z, oz)
+    return (math.floor(c) + 1 - c) if o > 0 else (c - math.floor(c))
+
+
+def interp(pts, t):
+    """Linear interpolation in a [[t, value], ...] list (sorted by t)."""
+    if not pts: return 0.0
+    if t <= pts[0][0]: return pts[0][1]
+    if t >= pts[-1][0]: return pts[-1][1]
+    lo, hi = 0, len(pts) - 1
+    while hi - lo > 1:
+        mid = (lo + hi) // 2
+        if pts[mid][0] <= t: lo = mid
+        else: hi = mid
+    (t0, v0), (t1, v1) = pts[lo], pts[hi]
+    return v0 + (v1 - v0) * ((t - t0) / (t1 - t0) if t1 > t0 else 0.0)
+
+
+def build_profile(events):
+    """events: ('T', t, tickdict) / ('F', t, yaw, pitch, owned) / ('E', t, 'use').  One segment = jump press to next jump press."""
+    ticks = [e for e in events if e[0] == "T"]; frames = [e for e in events if e[0] == "F"]
+    clicks = [e[1] for e in events if e[0] == "E" and e[2] == "use"]
+    own = [i for i, e in enumerate(ticks) if e[2]["owned"]]
+    if len(own) < 20: return None
+    a0, a1 = own[0], own[-1]
+    A = round(ticks[a0][2]["yaw"] / 90.0) * 90.0                      # forward axis of the bridge
+    out = ((0, 1), (-1, 0), (0, -1), (1, 0))[int(round(A / 90.0)) % 4]
+    jumps, prev = [], 0
+    for i in range(a0, a1 + 1):
+        j = ticks[i][2]["jump"]
+        if j and not prev: jumps.append(i)
+        prev = j
+    segs = []
+    for a, b in zip(jumps, jumps[1:]):
+        t0, t1 = ticks[a][1], ticks[b][1]; dur = t1 - t0
+        if not (0.25 <= dur <= 1.4): continue
+        keys = [[round(ticks[i][1] - t0, 4)] + [ticks[i][2][k] for k in ("fwd", "back", "left", "right", "jump")] for i in range(a, b)]
+        fr = [(f[1] - t0, f[2], f[3]) for f in frames if t0 - 0.001 <= f[1] < t1 + 0.04]
+        if len(fr) < 6: fr = [(ticks[i][1] - t0, ticks[i][2]["yaw"], ticks[i][2]["pitch"]) for i in range(a, b + 1)]
+        yaw, rel, prevy = [], None, None
+        for dt, y, pch in fr:
+            rel = _wrap180(y - A) if rel is None else rel + _wrap180(y - prevy)
+            prevy = y; yaw.append([round(dt, 4), round(rel, 3)])
+        pitch = [[round(dt, 4), round(pch, 3)] for dt, y, pch in fr]
+        ck = [round(c - t0, 4) for c in clicks if t0 <= c < t1]
+        land = None
+        for i in range(a + 1, b + 1):
+            if ticks[i][2]["ground"] and not ticks[i - 1][2]["ground"]: land = round(ticks[i][1] - t0, 4); break
+        q = ticks[a][2]
+        segs.append({"dur": round(dur, 4), "keys": keys, "yaw": yaw, "pitch": pitch, "clicks": ck, "land": land,
+                     "edge": round(edge_dist((q["x"], q["y"], q["z"]), out), 3)})
+    return {"version": 1, "segments": segs} if segs else None
+
+
 # ---------------------------------------------------------------- direct link to the game (StbLink Weave mod)
 class LinkReader(threading.Thread):
     """Receives the REAL camera angles from the StbLink mod: UDP 127.0.0.1:25577, text 'STB1 yaw pitch screenOpen seq'."""
     def __init__(self, port=25577):
         super().__init__(daemon=True)
         self.lock = threading.Lock(); self.last = None; self.stop_flag = False; self.sock = None
+        self.rec_on = False; self.rec = []; self._fseq = 0
         try:
             import socket
             self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -234,7 +298,27 @@ class LinkReader(threading.Thread):
         while self.sock and not self.stop_flag:
             try:
                 data, _ = self.sock.recvfrom(256)
-                p = data.decode("ascii", "ignore").split()
+                p = data.decode("ascii", "ignore").split(); now_t = time.perf_counter()
+                if p and p[0] == "STR1" and len(p) >= 24:                    # the ORIGINAL mod (trace build) streaming its own movement
+                    v = p[1:]
+                    d = {"tick": int(v[0]), "x": float(v[1]), "y": float(v[2]), "z": float(v[3]), "yaw": float(v[7]), "pitch": float(v[8]),
+                         "ground": int(v[9]), "sprint": int(v[10]), "fwd": int(v[11]), "back": int(v[12]), "left": int(v[13]), "right": int(v[14]),
+                         "jump": int(v[15]), "use": int(v[16]), "owned": int(v[17]), "hit": int(v[18]),
+                         "block": (int(v[19]), int(v[20]), int(v[21])), "side": int(v[22])}
+                    ex = {"pos": (d["x"], d["y"], d["z"]), "ground": d["ground"], "hit": d["hit"], "block": d["block"], "side": d["side"]}
+                    with self.lock:
+                        self.last = (d["yaw"], d["pitch"], 0, d["tick"], now_t, ex)
+                        if self.rec_on: self.rec.append(("T", now_t, d))
+                    continue
+                if p and p[0] == "STF1" and len(p) >= 4:
+                    with self.lock:
+                        if self.rec_on: self.rec.append(("F", now_t, float(p[1]), float(p[2]), int(p[3])))
+                        if self.last: self._fseq += 1; self.last = (float(p[1]), float(p[2]), 0, 10 ** 9 + self._fseq, now_t, self.last[5])
+                    continue
+                if p and p[0] == "STE1" and len(p) >= 2:
+                    with self.lock:
+                        if self.rec_on: self.rec.append(("E", now_t, p[1]))
+                    continue
                 if len(p) >= 5 and p[0] in ("STB1", "STB2", "STB3", "STB4"):
                     ex = None
                     if p[0] in ("STB2", "STB3", "STB4") and len(p) >= 14:
@@ -419,6 +503,7 @@ class Engine(threading.Thread):
         self._prev_view = None; self._frozen = 0
         self.link = LinkReader(int(cfg.get("link_port", 25577))); self.link.start()
         self.yaw_ref = None; self._link_state = None; self.ledge = None; self.outward = None; self.start_y = None
+        self.profile = None; self.rec_toggle = False; self.recording = False; self.load_profile()
 
     # --- helpers
     def cpd(self):
@@ -454,6 +539,112 @@ class Engine(threading.Thread):
         while (dx or dy) and not self.panic:
             sx = max(-chunk, min(chunk, dx)); sy = max(-chunk, min(chunk, dy))
             self.b.mouse_move(sx, sy); dx -= sx; dy -= sy; time.sleep(0.002)
+
+    # --- record the original mod, then copy its movement
+    def _profile_dir(self):
+        d = os.path.join(os.path.expanduser("~"), "stb_profiles"); os.makedirs(d, exist_ok=True); return d
+
+    def load_profile(self):
+        try:
+            path = self.cfg.get("profile_path") or os.path.join(self._profile_dir(), "current.json")
+            with open(path, "r", encoding="utf-8") as f: self.profile = json.load(f)
+            if not self.profile or not self.profile.get("segments"): self.profile = None
+        except Exception:
+            self.profile = None
+
+    def mod_rec_toggle(self):
+        if not self.recording:
+            with self.link.lock: self.link.rec = []; self.link.rec_on = True
+            self.recording = True
+            self.log("RECORDING the mod: play with the original Speed Telly mod now (Forge 1.8.9 trace build). Press 'Record mod' again to stop.")
+            return
+        with self.link.lock: self.link.rec_on = False; events = list(self.link.rec); self.link.rec = []
+        self.recording = False
+        prof = build_profile(events)
+        if not prof:
+            self.log("Recording stopped: no bridging found (is the trace mod running and was it used?). Packets: %d" % len(events)); return
+        d = self._profile_dir(); path = os.path.join(d, time.strftime("profile_%Y%m%d_%H%M%S.json"))
+        for pth in (path, os.path.join(d, "current.json")):
+            with open(pth, "w", encoding="utf-8") as f: json.dump(prof, f)
+        self.cfg["profile_path"] = os.path.join(d, "current.json"); save_cfg(self.cfg); self.profile = prof
+        sg = prof["segments"]
+        self.log("Profile saved (%d segments, avg %.2f s, avg %.1f clicks): %s" % (
+            len(sg), sum(x["dur"] for x in sg) / len(sg), sum(len(x["clicks"]) for x in sg) / len(sg), path))
+
+    def copy_on(self):
+        return bool(self.cfg.get("copy_mod")) and bool(self.profile)
+
+    def pick_replay(self, first):
+        sg = self.profile["segments"]
+        if first or len(sg) < 3: return sg[0]
+        return self.rng.choice(sg[1:])
+
+    def segment_replay(self, seg):
+        """Re-run one recorded segment of the original mod: same camera curves, same key timing, same click times;
+        corrected with the live link (start pose, exact face aim, landing sync)."""
+        cfg, rng = self.cfg, self.rng
+        cpd = self.cpd(); dur = seg["dur"]; keys, yaw_pts, pit_pts = seg["keys"], seg["yaw"], seg["pitch"]
+        clicks = list(seg["clicks"])
+        yaw0, p_start = interp(yaw_pts, 0.0), interp(pit_pts, 0.0)
+        use_faces = bool(cfg.get("face_pitch", True)) and self.link_ok() and self.outward is not None
+        if use_faces: self.refresh_ledge()
+        if self.link_ok():                                       # absolute start pose = recorded start pose
+            a = self.link.angles()
+            if a:
+                if self.yaw_ref is None: self.yaw_ref = a[0]
+                ey = self._wrap(self.yaw_ref + yaw0 - a[0]); ep = p_start - a[1]
+                dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0; dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
+                if dx0 or dy0: self.b.mouse_move(dx0, dy0)
+        aim_on = bool(cfg.get("crosshair_aim", True)) and self.link_ok() and self.link.info() is not None and self.outward is not None
+        k0 = clicks[0] - 0.12 * dur if clicks else 9e9; k1 = clicks[-1] + 0.04 if clicks else -1.0
+        self.mark("replay start dur=%.2f clicks=%d" % (dur, len(clicks)))
+        self.press("sprint", True)
+        sx = sy = trim = xtrim = 0; kidx = cidx = 0; n_click = 0; yaw_t = None; yseq = -1; pp_over = None
+        srch = {"off": 0.0, "dir": -1.0, "t": 0.0, "found": False}; up_at = 0.0
+        t0 = time.perf_counter()
+        while not self.panic and self.hold_ok():
+            now = time.perf_counter(); t = now - t0
+            if t >= dur:
+                inf = self.link.info()
+                if not (inf and inf["ground"] == 0 and t < dur + 0.12): break       # wait for the real landing, like the original timing
+            while kidx < len(keys) and keys[kidx][0] <= t:
+                _, f, bk, l, r, j = keys[kidx]
+                self.press("forward", bool(f)); self.press("back", bool(bk)); self.press("left", bool(l)); self.press("right", bool(r)); self.press("jump", bool(j)); kidx += 1
+            tt = min(t, dur)
+            yt = interp(yaw_pts, tt) - yaw0; pt = interp(pit_pts, tt)
+            in_win = k0 <= t <= k1
+            if use_faces and in_win:
+                v = self.face_aim("speed")
+                if v is not None: pp_over = v[0]; yaw_t = v[1] if v[1] == v[1] else None
+                a = self.link.angles()
+                if yaw_t is not None and a and a[3] != yseq:
+                    yseq = a[3]; e = self._wrap(yaw_t - a[0])
+                    if abs(e) <= 25.0: xtrim += int(round(max(-3.0, min(3.0, 0.4 * e)) * cpd))
+            elif xtrim:
+                xtrim = int(xtrim * 0.92)
+            if pp_over is not None and in_win: pt = pp_over
+            if aim_on and in_win and not srch["found"] and pp_over is None:
+                if self.crosshair_ok(): srch["found"] = True
+                elif now - srch["t"] >= 0.015:
+                    srch["t"] = now; step = 2.5 * srch["dir"]
+                    if abs(srch["off"] + step) > 14.0: srch["dir"] = -srch["dir"]; step = 2.5 * srch["dir"]
+                    srch["off"] += step; trim += int(round(step * cpd))
+            if aim_on and t > k1 and srch["off"]: trim -= int(round(srch["off"] * cpd)); srch["off"] = 0.0
+            dx = int(round(yt * cpd)) + xtrim - sx; dy = int(round((pt - p_start) * cpd)) + trim - sy
+            if dx or dy: self.b.mouse_move(dx, dy); sx += dx; sy += dy
+            if self.rmb and now >= up_at: self.b.mouse_button(False); self.rmb = False
+            if cidx < len(clicks) and t >= clicks[cidx] and not self.rmb:
+                if not aim_on or self.crosshair_ok():
+                    self.b.mouse_button(True); self.rmb = True; up_at = now + rng.uniform(.006, .013); self.mark("click"); cidx += 1; n_click += 1
+                elif t > clicks[cidx] + 0.08: cidx += 1           # the aim was not valid in time: skip this click, never place wrong
+            self.wait_until(now + 0.002)
+        dx = int(round((interp(yaw_pts, dur) - yaw0) * cpd)) - sx
+        if dx: self.b.mouse_move(dx, 0)
+        if self.rmb: self.b.mouse_button(False); self.rmb = False
+        self.press("jump", False)
+        self.mark("replay end clicks=%d/%d" % (n_click, len(clicks)))
+        self.total_segments += 1
+        self.log("copy: %d/%d clicks, %.2f s" % (n_click, len(clicks), time.perf_counter() - t0))
 
     def link_ok(self):
         if not self.cfg.get("use_link", True): return False
@@ -783,7 +974,9 @@ class Engine(threading.Thread):
             first = True
             while self.hold_ok() or first:
                 if not self.hold_ok(): break
-                self.segment(self.pick(first), jump=True); n += 1; first = False
+                if self.copy_on(): self.segment_replay(self.pick_replay(first))
+                else: self.segment(self.pick(first), jump=True)
+                n += 1; first = False
                 if self.fell(): self.log("FELL off the bridge - stopping."); self.mark("FELL"); break
         finally:
             self.release_all(); self.rec_stop()
@@ -838,6 +1031,7 @@ class Engine(threading.Thread):
             st_link = self.link.angles() is not None
             if st_link != self._link_state:
                 self._link_state = st_link; self.log("GAME LINK: " + ("connected - exact camera angles from the mod" if st_link else "not connected (using screen assist)"))
+            if self.rec_toggle: self.rec_toggle = False; self.mod_rec_toggle()
             if self.focus_request: self.focus_request = False; self.b.refresh(); self.b.focus_game()
             if self.test_request: self.test_request = False; self.test_turn()
             if self.calib_request: self.calib_request = False; self.auto_calibrate()
@@ -900,6 +1094,11 @@ def main():
     ttk.Button(top, text="Link / focus Minecraft", command=lambda: setattr(eng, "focus_request", True)).pack(side="left", padx=8)
     ttk.Button(top, text="Test 180\u00b0 turn", command=lambda: (push(), backend.linear_mouse(True), setattr(eng, "test_request", True))).pack(side="left")
     ttk.Button(top, text="Auto-calibrate", command=lambda: (push(), backend.linear_mouse(True), setattr(eng, "calib_request", True))).pack(side="left", padx=8)
+    top2 = ttk.Frame(root); top2.pack(fill="x", padx=12, pady=(4, 0))
+    ttk.Button(top2, text="Record mod (start / stop)", command=lambda: setattr(eng, "rec_toggle", True)).pack(side="left")
+    copy_var = tk.BooleanVar(value=bool(cfg.get("copy_mod")))
+    ttk.Checkbutton(top2, text="Copy the recorded mod", variable=copy_var,
+                    command=lambda: (cfg.__setitem__("copy_mod", copy_var.get()), save_cfg(cfg), eng.load_profile())).pack(side="left", padx=10)
     ttk.Button(top, text="PANIC", command=lambda: (setattr(eng, "panic", True), eng.release_all())).pack(side="right")
 
     def row(parent, label, name, values=None, kind=str, width=8):
