@@ -1,7 +1,7 @@
 name: Build StbLink (Weave mod for Lunar 1.8.9)
 on:
   push:
-    branches: [link-mod, link-v2, link-v3, link-v4]
+    branches: [main, link-mod, link-v2, link-v3, link-v4]
   workflow_dispatch:
 permissions:
   contents: write
@@ -32,13 +32,26 @@ jobs:
           PY
           cd wl && chmod +x gradlew
           set +e
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5 6 7 8; do
             echo "== attempt $attempt" | tee -a ../build.log
-            ./gradlew :loader:build :api:v1_8:build :mod-testing:build --no-daemon --stacktrace --refresh-dependencies 2>&1 | tee -a ../build.log
+            ./gradlew :loader:build :api:v1_8:build :mod-testing:build --no-daemon --stacktrace 2>&1 | tee -a ../build.log
             [ -f mod-testing/build/libs/mod-testing-1.0.jar ] && break
-            sleep 20
+            sleep 75
           done
           test -f mod-testing/build/libs/mod-testing-1.0.jar
+      - name: Upload jars to the release (only when the build worked)
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p reljars
+          cp wl/loader/build/libs/*-all.jar reljars/
+          cp wl/mod-testing/build/libs/mod-testing-1.0.jar reljars/StbLink-1.0.jar
+          cp $(find wl/api -path '*v1_8/build/libs/*.jar' ! -name '*sources*' | head -1) reljars/weave-v1_8-1.4.1.jar
+          ls -la reljars
+          gh release view latest >/dev/null 2>&1 || gh release create latest --target main --title "Latest build" --notes "SpeedTellyBridge.exe + Weave loader + Weave API + StbLink mod. Setup: LINK-SETUP-AR.md"
+          gh release upload latest reljars/* --clobber
       - name: Publish jars and log to branch link-build
         if: always()
         run: |

@@ -25,7 +25,7 @@ jobs:
         with:
           name: SpeedTellyBridge-exe
           path: dist/SpeedTellyBridge.exe
-      - name: Publish direct-download release (exe + Weave mod files)
+      - name: "Publish direct-download release (non-destructive, keeps the mod jars already there)"
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -33,9 +33,5 @@ jobs:
           mkdir rel
           cp dist/SpeedTellyBridge.exe rel/
           cp install-weave.bat rel/
-          for f in weave-loader-1.4.1-all.jar weave-v1_8-1.4.1.jar StbLink-1.0.jar; do
-            curl -sfL -o "rel/$f" "https://raw.githubusercontent.com/${{ github.repository }}/link-build/out/$f" || echo "missing $f"
-          done
-          ls -la rel
-          gh release delete latest -y --cleanup-tag || true
-          gh release create latest rel/* --target main --title "Latest build" --notes "SpeedTellyBridge.exe + Weave loader + Weave API + StbLink mod. Setup: LINK-SETUP-AR.md"
+          gh release view latest >/dev/null 2>&1 || gh release create latest --target main --title "Latest build" --notes "SpeedTellyBridge.exe + Weave loader + Weave API + StbLink mod. Setup: LINK-SETUP-AR.md"
+          gh release upload latest rel/* --clobber
