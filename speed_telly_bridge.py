@@ -170,11 +170,10 @@ class Controller:
             if not (k.flags & LLKHF_INJECTED):
                 down=wParam in (WM_KEYDOWN,WM_SYSKEYDOWN)
                 up=wParam in (WM_KEYUP,WM_SYSKEYUP)
-                if k.vkCode in (0x52,0x42):
+                if k.vkCode == 0x42:
                     if down and k.vkCode not in self.hotkey_down:
                         self.hotkey_down.add(k.vkCode)
-                        if k.vkCode==0x52: self.toggle_record()
-                        else: self.start_play()
+                        self.start_play()
                     elif up:
                         self.hotkey_down.discard(k.vkCode)
                         if k.vkCode==0x42: self.stop_play.set()
@@ -255,13 +254,13 @@ root.geometry("470x245")
 root.resizable(False,False)
 root.configure(padx=20,pady=18,bg="#20242b")
 ctl=Controller(root)
-ctl.status=tk.StringVar(value="R: بدء/إيقاف التسجيل | B: تشغيل أثناء الضغط")
+ctl.status=tk.StringVar(value="R داخل المود للتسجيل | B لتشغيل الملف المستورد أثناء الضغط")
 ctl.mode=tk.StringVar(value="الحالة: جاهز")
 tk.Label(root,text="SpeedTellyBridge",font=("Segoe UI",18,"bold"),bg="#20242b",fg="#ffffff").pack(anchor="w")
 tk.Label(root,textvariable=ctl.mode,font=("Segoe UI",12,"bold"),bg="#20242b",fg="#55dd99").pack(anchor="w",pady=(12,4))
 tk.Label(root,textvariable=ctl.status,wraplength=420,justify="left",bg="#20242b",fg="#ffffff").pack(anchor="w",pady=7)
 tk.Label(root,text="R: بدء التسجيل / حفظه\nB: إعادة الحركة أثناء استمرار الضغط فقط",bg="#20242b",fg="#d8dee9",justify="left").pack(anchor="w",pady=5)
-tk.Button(root,text="Import mod .stbr recording",command=ctl.import_recording,bg="#3b4655",fg="white",relief="flat",padx=10,pady=5).pack(anchor="w",pady=(7,0))
+tk.Button(root,text="استيراد تسجيل المود .stbr",command=ctl.import_recording,bg="#3b4655",fg="white",relief="flat",padx=10,pady=5).pack(anchor="w",pady=(7,0))
 threading.Thread(target=ctl.hook_thread,daemon=True).start()
 root.protocol("WM_DELETE_WINDOW",ctl.close)
 root.mainloop()
