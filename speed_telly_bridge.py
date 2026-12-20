@@ -112,7 +112,7 @@ class Controller:
         with self.lock:
             if self.playing or self.recording: return
             if not self.profile.exists():
-                self.say("لا يوجد تسجيل محفوظ. اضغط R أولاً.")
+                self.say("لا يوجد تسجيل. استورد ملف STBR الذي حفظه المود أولاً.")
                 return
             try: data=json.loads(zlib.decompress(self.profile.read_bytes()))
             except Exception as e:
@@ -178,7 +178,7 @@ class Controller:
                         self.hotkey_down.discard(k.vkCode)
                         if k.vkCode==0x42: self.stop_play.set()
                     return 1
-                if down or up: self.add("k",int(k.vkCode),down)
+                if (down or up) and k.vkCode != 0x52: self.add("k",int(k.vkCode),down)
         return CallNextHookEx(None,nCode,wParam,lParam)
 
     def mouse_hook(self,nCode,wParam,lParam):
@@ -214,7 +214,7 @@ class Controller:
             err=ctypes.get_last_error()
             self.say(f"فشل تشغيل مراقبة الإدخال (Windows error {err}). شغّل البرنامج مجدداً.")
             return
-        self.say("المراقبة تعمل. اضغط R لبدء التسجيل.")
+        self.say("المراقبة تعمل. اضغط R داخل Minecraft للتسجيل، واستورد STBR ثم اضغط B للتشغيل.")
         msg=wintypes.MSG()
         while GetMessageW(ctypes.byref(msg),None,0,0)>0:
             user32.TranslateMessage(ctypes.byref(msg)); user32.DispatchMessageW(ctypes.byref(msg))
