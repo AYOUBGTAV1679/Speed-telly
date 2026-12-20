@@ -303,7 +303,9 @@ class ScreenStateReader:
             if exe.is_file():
                 pytesseract.pytesseract.tesseract_cmd = str(exe)
                 if tessdata.is_dir():
-                    os.environ["STB_TESSDATA_DIR"] = str(tessdata)
+                    # Tesseract reads this environment variable without shell
+                    # quoting issues on Windows paths containing spaces.
+                    os.environ["TESSDATA_PREFIX"] = str(tessdata)
                 return
         # Allows developer runs when Tesseract is installed system-wide.
         return
@@ -326,9 +328,6 @@ class ScreenStateReader:
         # Preserve white F3 glyphs while removing most of the scene texture.
         crop = crop.point(lambda value: 255 if value >= 145 else 0)
         config = "--oem 1 --psm 6 -c preserve_interword_spaces=1"
-        tessdata = os.environ.get("STB_TESSDATA_DIR")
-        if tessdata:
-            config += ' --tessdata-dir "%s"' % tessdata.replace('"', "")
         return pytesseract.image_to_string(crop, lang="eng", config=config)
 
     def _run(self) -> None:
