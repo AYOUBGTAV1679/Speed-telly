@@ -42,6 +42,7 @@ public class SpeedTellyRecorder {
     private float lastYaw, lastPitch;
     private double pendingMouseX, pendingMouseY;
     private volatile JsonArray playbackEvents;
+    private volatile JsonArray pendingPlaybackEvents;
     private volatile boolean playbackStopRequested;
     private int playbackIndex;
     private long playbackStartNanos;
@@ -121,12 +122,14 @@ public class SpeedTellyRecorder {
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || mc.thePlayer == null) return;
-        if (playbackEvents != null || playbackStopRequested) {
+        if (event.phase != TickEvent.Phase.END) return;
+        // Playback state is owned by the client thread. Network commands only publish
+        // a pending recording, preventing races that could start at an old event index.
+        if (pendingPlaybackEvents != null || playbackEvents != null || playbackStopRequested) {
             tickPlayback();
             return;
         }
-        if (!recording) return;
+        if (mc.thePlayer == null || !recording) return;
         float yaw = mc.thePlayer.rotationYaw;
         float pitch = mc.thePlayer.rotationPitch;
         float dyaw = yaw - lastYaw;
@@ -171,6 +174,7 @@ public class SpeedTellyRecorder {
                         String command = new String(packet.getData(), packet.getOffset(), packet.getLength(), StandardCharsets.UTF_8);
                         String reply;
                         if (command.equals("STOP")) {
+                            pendingPlaybackEvents = null;
                             playbackStopRequested = true;
                             reply = "OK STOP";
                         } else if (command.startsWith("START|")) {
@@ -179,9 +183,9 @@ public class SpeedTellyRecorder {
                                 JsonObject root = readRecording(new File(path));
                                 JsonArray rows = root.getAsJsonArray("events");
                                 if (rows == null || rows.size() == 0) throw new IllegalArgumentException("Empty recording");
-                                playbackEvents = rows;
-                                playbackIndex = 0;
-                                playbackStartNanos = System.nanoTime();
+                                // Do not mutate client-thread playback fields from this socket thread.
+                                // Publish a pending sequence; tickPlayback installs it atomically.
+                                pendingPlaybackEvents = rows;
                                 playbackStopRequested = false;
                                 reply = "OK START";
                             } catch (Exception ex) {
@@ -214,6 +218,13 @@ public class SpeedTellyRecorder {
     }
 
     private void tickPlayback() {
+        JsonArray pending = pendingPlaybackEvents;
+        if (pending != null) {
+            pendingPlaybackEvents = null;
+            playbackIndex = 0;
+            playbackStartNanos = System.nanoTime();
+            playbackEvents = pending; // volatile publish after index and clock are initialized
+        }
         if (playbackStopRequested) {
             playbackEvents = null;
             playbackStopRequested = false;
