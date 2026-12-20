@@ -1031,6 +1031,11 @@ class Engine(threading.Thread):
         cpd = self.cpd(); sx = sy = 0; trim = 0; xtrim = 0; measured = False; yaw_t = None; yseq = -1
         link_mode = self.link_ok()
         screen_mode = not link_mode
+        if screen_mode:
+            initial_pose = self.screen_state(max_age=0.8)
+            if initial_pose:
+                p_start = initial_pose.pitch
+                self.pitch_deg = initial_pose.pitch
         if screen_mode and not self.screen_state(max_age=0.8):
             self.log("SAFE STOP: no readable Minecraft F3 data. Press F3; no blind clicks were sent.")
             return
@@ -1048,6 +1053,14 @@ class Engine(threading.Thread):
                 ey = self._wrap(self.yaw_ref - a[0]); ep = p_start - a[1]
                 dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0; dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
                 if dx0 or dy0: self.b.mouse_move(dx0, dy0)
+        elif screen_mode:
+            s = self.screen_state(max_age=0.8)
+            if s:
+                if self.yaw_ref is None: self.yaw_ref = s.yaw
+                ey = self._wrap(self.yaw_ref - s.yaw); ep = p_start - s.pitch
+                dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0
+                dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
+                if dx0 or dy0: self.move_counts(dx0, dy0)
         series = "flat" if kind in ("opener4", "opener5", "flat") else "speed"
         if kind not in ("opener4", "opener5") and self.outward is not None:
             self.refresh_ledge()
@@ -1121,13 +1134,13 @@ class Engine(threading.Thread):
                         current_screen_face = None
             elif xtrim:
                 xtrim = int(xtrim * 0.92)
-            if aim_on and k0 <= t <= k1 and not srch["found"]:           # search the pitch until the crosshair is on a valid face
+            if aim_on and not screen_mode and k0 <= t <= k1 and not srch["found"]:
                 if self.crosshair_ok(): srch["found"] = True
                 elif now - srch["t"] >= 0.015:
                     srch["t"] = now; step = 2.5 * srch["dir"]
                     if abs(srch["off"] + step) > 14.0: srch["dir"] = -srch["dir"]; step = 2.5 * srch["dir"]
                     srch["off"] += step; trim += int(round(step * cpd))
-            if aim_on and t > k1 and srch["off"]:                           # window over: give the search offset back
+            if aim_on and not screen_mode and t > k1 and srch["off"]:
                 trim -= int(round(srch["off"] * cpd)); srch["off"] = 0.0
             if jump and now >= jump_off: self.press("jump", False)
             self.travel_keys(yaw_at(max(0.0, t - lag)))
@@ -1155,7 +1168,11 @@ class Engine(threading.Thread):
         self.mark("seg %s end clicks=%d" % (kind, clicks))
         if self.rmb: self.b.mouse_button(False); self.rmb = False
         self.press("jump", False); self.travel_keys(0.0)
-        self.pitch_deg = p_end
+        if screen_mode:
+            final_pose = self.screen_state(max_age=0.7)
+            self.pitch_deg = final_pose.pitch if final_pose else p_end
+        else:
+            self.pitch_deg = p_end
         self.total_segments += 1
         if clicks > 1 and last_click > first_click:
             self.last_cps = (clicks - 1) / (last_click - first_click)
@@ -1248,7 +1265,13 @@ class Engine(threading.Thread):
                 while self.phys("key_direction") and not self.quit: time.sleep(0.02)
             st_link = self.link.angles() is not None
             if st_link != self._link_state:
-                self._link_state = st_link; self.log("GAME LINK: " + ("connected - exact camera angles from the mod" if st_link else "not connected (using screen assist)"))
+                self._link_state = st_link
+                if st_link:
+                    self.log("GAME LINK: connected - exact in-game telemetry from StbLink")
+                elif self.screen_state(max_age=0.8):
+                    self.log("GAME LINK: standalone F3 telemetry active - target-face checks enabled (no mod)")
+                else:
+                    self.log("GAME LINK: waiting for F3 debug text; standalone automation is locked")
             if self.rec_toggle: self.rec_toggle = False; self.mod_rec_toggle()
             if self.focus_request: self.focus_request = False; self.b.refresh(); self.b.focus_game()
             if self.test_request: self.test_request = False; self.test_turn()
@@ -1257,7 +1280,8 @@ class Engine(threading.Thread):
                 self.session()
                 while self.phys("key_main") and not self.quit: time.sleep(0.02)
             time.sleep(0.004)
-
+        if self.screen_reader is not None:
+            self.screen_reader.stop()
 
 # ---------------------------------------------------------------- GUI
 def load_cfg():
