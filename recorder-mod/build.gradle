@@ -14,3 +14,14 @@ jar {
     archiveName = "SpeedTellyRecorder-1.8.9-0.1.0.jar"
     manifest { attributes('Implementation-Title': 'SpeedTelly Recorder', 'Implementation-Version': project.version) }
 }
+processResources {
+    inputs.property "version", project.version
+    inputs.property "mcversion", "1.8.9"
+    from(sourceSets.main.resources.srcDirs) {
+        include "mcmod.info"
+        expand "version": project.version, "mcversion": "1.8.9"
+    }
+    from(sourceSets.main.resources.srcDirs) {
+        exclude "mcmod.info"
+    }
+}
