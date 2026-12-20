@@ -32,6 +32,7 @@ jobs:
         run: |
           mkdir rel
           cp dist/SpeedTellyBridge.exe rel/
+          cp install-weave.bat rel/
           for f in weave-loader-1.4.1-all.jar weave-v1_8-1.4.1.jar StbLink-1.0.jar; do
             curl -sfL -o "rel/$f" "https://raw.githubusercontent.com/${{ github.repository }}/link-build/out/$f" || echo "missing $f"
           done
