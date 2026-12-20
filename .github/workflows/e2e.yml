@@ -27,6 +27,7 @@ jobs:
           sleep 3
           mkdir -p e2e_out
           cp fake.out fake.err e2e_out/ 2>/dev/null || true
+          echo "Windows E2E job finished; see workflow logs for test status." > e2e_out/workflow-summary.txt
           git config user.name ci; git config user.email ci@users.noreply.github.com
           git checkout --orphan e2e-results
           git rm -rf . -q || true
