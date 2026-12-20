@@ -19,10 +19,15 @@ import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.util.zip.DeflaterOutputStream;
+import java.util.zip.InflaterInputStream;
 
 @Mod(modid = SpeedTellyRecorder.MODID, name = "SpeedTelly Recorder", version = "0.1.0", clientSideOnly = true)
 public class SpeedTellyRecorder {
@@ -36,6 +41,11 @@ public class SpeedTellyRecorder {
     private final boolean[] lastKeys = new boolean[7];
     private float lastYaw, lastPitch;
     private double pendingMouseX, pendingMouseY;
+    private volatile JsonArray playbackEvents;
+    private volatile boolean playbackStopRequested;
+    private int playbackIndex;
+    private long playbackStartNanos;
+    private Thread commandThread;
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
@@ -43,6 +53,7 @@ public class SpeedTellyRecorder {
         ClientRegistry.registerKeyBinding(toggle);
         MinecraftForge.EVENT_BUS.register(this);
         FMLCommonHandler.instance().bus().register(this);
+        startCommandServer();
     }
 
     @SubscribeEvent
@@ -101,7 +112,12 @@ public class SpeedTellyRecorder {
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || !recording || mc.thePlayer == null) return;
+        if (event.phase != TickEvent.Phase.END || mc.thePlayer == null) return;
+        if (playbackEvents != null || playbackStopRequested) {
+            tickPlayback();
+            return;
+        }
+        if (!recording) return;
         float yaw = mc.thePlayer.rotationYaw;
         float pitch = mc.thePlayer.rotationPitch;
         float dyaw = yaw - lastYaw;
@@ -119,7 +135,7 @@ public class SpeedTellyRecorder {
         if (mouseX != 0 || mouseY != 0) add("m", mouseX, mouseY);
         lastYaw = yaw;
         lastPitch = pitch;
-        int[] virtualKeys = {0x57, 0x53, 0x41, 0x44, 0x20, 0x11, 0x10};
+        int[] virtualKeys = {mc.gameSettings.keyBindForward.getKeyCode(), mc.gameSettings.keyBindBack.getKeyCode(), mc.gameSettings.keyBindLeft.getKeyCode(), mc.gameSettings.keyBindRight.getKeyCode(), mc.gameSettings.keyBindJump.getKeyCode(), mc.gameSettings.keyBindSprint.getKeyCode(), mc.gameSettings.keyBindSneak.getKeyCode()};
         for (int i = 0; i < virtualKeys.length; i++) {
             boolean down = keyState(i);
             if (down != lastKeys[i]) add("k", virtualKeys[i], down);
@@ -132,6 +148,110 @@ public class SpeedTellyRecorder {
             if (down != lastMouse[i]) add("b", i == 0 ? 2 : i == 1 ? 8 : 32, down);
             lastMouse[i] = down;
         }
+    }
+
+    private void startCommandServer() {
+        commandThread = new Thread(() -> {
+            try (DatagramSocket socket = new DatagramSocket(47621, InetAddress.getByName("127.0.0.1"))) {
+                socket.setSoTimeout(1000);
+                byte[] buffer = new byte[4096];
+                while (!Thread.currentThread().isInterrupted()) {
+                    DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                    try {
+                        socket.receive(packet);
+                        String command = new String(packet.getData(), packet.getOffset(), packet.getLength(), StandardCharsets.UTF_8);
+                        String reply;
+                        if (command.equals("STOP")) {
+                            playbackStopRequested = true;
+                            reply = "OK STOP";
+                        } else if (command.startsWith("START\\n")) {
+                            String path = command.substring(6).trim();
+                            try {
+                                JsonObject root = readRecording(new File(path));
+                                JsonArray rows = root.getAsJsonArray("events");
+                                if (rows == null || rows.size() == 0) throw new IllegalArgumentException("Empty recording");
+                                playbackEvents = rows;
+                                playbackIndex = 0;
+                                playbackStartNanos = System.nanoTime();
+                                playbackStopRequested = false;
+                                reply = "OK START";
+                            } catch (Exception ex) {
+                                reply = "ERR " + ex.getMessage();
+                            }
+                        } else {
+                            reply = "ERR Unknown command";
+                        }
+                        byte[] response = reply.getBytes(StandardCharsets.UTF_8);
+                        socket.send(new DatagramPacket(response, response.length, packet.getAddress(), packet.getPort()));
+                    } catch (java.net.SocketTimeoutException ignored) {
+                    }
+                }
+            } catch (Exception ex) {
+                // Another game instance may already own the local control port.
+            }
+        }, "SpeedTelly-Local-Control");
+        commandThread.setDaemon(true);
+        commandThread.start();
+    }
+
+    private JsonObject readRecording(File file) throws Exception {
+        try (InflaterInputStream in = new InflaterInputStream(new java.io.FileInputStream(file));
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = in.read(chunk)) != -1) out.write(chunk, 0, n);
+            return new com.google.gson.JsonParser().parse(new String(out.toByteArray(), StandardCharsets.UTF_8)).getAsJsonObject();
+        }
+    }
+
+    private void tickPlayback() {
+        if (playbackStopRequested) {
+            playbackEvents = null;
+            playbackStopRequested = false;
+            releasePlaybackInputs();
+            return;
+        }
+        JsonArray rows = playbackEvents;
+        if (rows == null) return;
+        double elapsed = (System.nanoTime() - playbackStartNanos) / 1000000.0;
+        while (playbackIndex < rows.size()) {
+            JsonArray row = rows.get(playbackIndex).getAsJsonArray();
+            if (row.get(0).getAsDouble() > elapsed) break;
+            applyPlaybackEvent(row);
+            playbackIndex++;
+        }
+        if (playbackIndex >= rows.size()) {
+            playbackEvents = null;
+            releasePlaybackInputs();
+            if (mc.thePlayer != null) mc.thePlayer.addChatMessage(new net.minecraft.util.ChatComponentText("§a[SpeedTelly] Playback finished."));
+        }
+    }
+
+    private void applyPlaybackEvent(JsonArray row) {
+        String type = row.get(1).getAsString();
+        if ("s".equals(type) && mc.thePlayer != null) {
+            mc.thePlayer.rotationYaw = row.get(2).getAsFloat();
+            mc.thePlayer.rotationPitch = row.get(3).getAsFloat();
+        } else if ("k".equals(type)) {
+            KeyBinding.setKeyBindState(row.get(2).getAsInt(), row.get(3).getAsBoolean());
+        } else if ("b".equals(type)) {
+            int flag = row.get(2).getAsInt();
+            boolean down = row.get(3).getAsBoolean();
+            if (flag == 2) KeyBinding.setKeyBindState(mc.gameSettings.keyBindAttack.getKeyCode(), down);
+            else if (flag == 8) KeyBinding.setKeyBindState(mc.gameSettings.keyBindUseItem.getKeyCode(), down);
+        }
+    }
+
+    private void releasePlaybackInputs() {
+        KeyBinding.setKeyBindState(mc.gameSettings.keyBindForward.getKeyCode(), false);
+        KeyBinding.setKeyBindState(mc.gameSettings.keyBindBack.getKeyCode(), false);
+        KeyBinding.setKeyBindState(mc.gameSettings.keyBindLeft.getKeyCode(), false);
+        KeyBinding.setKeyBindState(mc.gameSettings.keyBindRight.getKeyCode(), false);
+        KeyBinding.setKeyBindState(mc.gameSettings.keyBindJump.getKeyCode(), false);
+        KeyBinding.setKeyBindState(mc.gameSettings.keyBindSprint.getKeyCode(), false);
+        KeyBinding.setKeyBindState(mc.gameSettings.keyBindSneak.getKeyCode(), false);
+        KeyBinding.setKeyBindState(mc.gameSettings.keyBindAttack.getKeyCode(), false);
+        KeyBinding.setKeyBindState(mc.gameSettings.keyBindUseItem.getKeyCode(), false);
     }
 
     private boolean keyState(int index) {
