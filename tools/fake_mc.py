@@ -33,12 +33,12 @@ print("fake game up, sens", SENS, "dpc", DPC, flush=True)
 def render():
     cy = yaw + np.degrees(np.arctan(u / F))
     bins = (np.floor((cy % 360) / 3).astype(int)) % NB
+    nb = (np.floor((cy % 360) / 0.5).astype(int)) % 720
     p = max(-89.5, min(89.5, pitch))
     yh = H / 2 - F * math.tan(math.radians(p))
     img = np.zeros((H, W, 3), np.float32)
     sky = rows < yh
     sky_c = np.array([150, 195, 245], np.float32)[None, None, :] - rows[:, :, None] * 0.15 + sky_noise[nb][None, :, None]
-    nb = (np.floor((cy % 360) / 0.5).astype(int)) % 720
     ground_tex = noise[nb][None, :] + 6 * np.sin(rows * 0.9)
     ground = np.array([60, 125, 50], np.float32)[None, None, :] + ground_tex[:, :, None]
     img[:] = np.where(sky[:, :, None], sky_c, ground)
