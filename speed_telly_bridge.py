@@ -45,7 +45,11 @@ SendInput.restype=wintypes.UINT
 CallNextHookEx=user32.CallNextHookEx
 CallNextHookEx.restype=ctypes.c_ssize_t
 SetWindowsHookExW=user32.SetWindowsHookExW
+SetWindowsHookExW.argtypes=[ctypes.c_int,ctypes.c_void_p,wintypes.HMODULE,wintypes.DWORD]
 SetWindowsHookExW.restype=wintypes.HHOOK
+UnhookWindowsHookEx=user32.UnhookWindowsHookEx
+UnhookWindowsHookEx.argtypes=[wintypes.HHOOK]
+UnhookWindowsHookEx.restype=wintypes.BOOL
 GetMessageW=user32.GetMessageW
 GetMessageW.argtypes=[ctypes.POINTER(wintypes.MSG),wintypes.HWND,wintypes.UINT,wintypes.UINT]
 GetMessageW.restype=wintypes.BOOL
@@ -67,6 +71,7 @@ class Controller:
         self.last_move=None
         self.started=0.0
         self.held=set()
+        self.hotkey_down=set()
         self.hooks=[]
         self.kb_cb=None
         self.ms_cb=None
@@ -163,15 +168,16 @@ class Controller:
             if not (k.flags & LLKHF_INJECTED):
                 down=wParam in (WM_KEYDOWN,WM_SYSKEYDOWN)
                 up=wParam in (WM_KEYUP,WM_SYSKEYUP)
-                if k.vkCode==0x52:
-                    if down: self.toggle_record()
-                elif k.vkCode==0x42:
-                    if down: self.start_play()
-                    elif up:
-                        self.stop_play.set()
-                elif down or up: self.add("k",int(k.vkCode),down)
                 if k.vkCode in (0x52,0x42):
+                    if down and k.vkCode not in self.hotkey_down:
+                        self.hotkey_down.add(k.vkCode)
+                        if k.vkCode==0x52: self.toggle_record()
+                        else: self.start_play()
+                    elif up:
+                        self.hotkey_down.discard(k.vkCode)
+                        if k.vkCode==0x42: self.stop_play.set()
                     return 1
+                if down or up: self.add("k",int(k.vkCode),down)
         return CallNextHookEx(None,nCode,wParam,lParam)
 
     def mouse_hook(self,nCode,wParam,lParam):
@@ -199,10 +205,15 @@ class Controller:
         self.kb_cb=ctypes.WINFUNCTYPE(ctypes.c_ssize_t,ctypes.c_int,wintypes.WPARAM,wintypes.LPARAM)(self.keyboard_hook)
         self.ms_cb=ctypes.WINFUNCTYPE(ctypes.c_ssize_t,ctypes.c_int,wintypes.WPARAM,wintypes.LPARAM)(self.mouse_hook)
         module=GetModuleHandleW(None)
-        self.hooks=[SetWindowsHookExW(WH_KEYBOARD_LL,self.kb_cb,module,0),SetWindowsHookExW(WH_MOUSE_LL,self.ms_cb,module,0)]
+        self.hooks=[
+            SetWindowsHookExW(WH_KEYBOARD_LL,ctypes.cast(self.kb_cb,ctypes.c_void_p),module,0),
+            SetWindowsHookExW(WH_MOUSE_LL,ctypes.cast(self.ms_cb,ctypes.c_void_p),module,0)
+        ]
         if not all(self.hooks):
-            self.say("تعذر تثبيت مراقبة الإدخال.")
+            err=ctypes.get_last_error()
+            self.say(f"فشل تشغيل مراقبة الإدخال (Windows error {err}). شغّل البرنامج مجدداً.")
             return
+        self.say("المراقبة تعمل. اضغط R لبدء التسجيل.")
         msg=wintypes.MSG()
         while GetMessageW(ctypes.byref(msg),None,0,0)>0:
             user32.TranslateMessage(ctypes.byref(msg)); user32.DispatchMessageW(ctypes.byref(msg))
@@ -221,22 +232,22 @@ class Controller:
                 try:self.save()
                 except Exception:pass
         for h in self.hooks:
-            if h: user32.UnhookWindowsHookEx(h)
+            if h: UnhookWindowsHookEx(h)
         self.ui.destroy()
 
 root=tk.Tk()
 root.title("SpeedTellyBridge")
-root.geometry("390x205")
+root.geometry("470x245")
 root.resizable(False,False)
-root.configure(padx=18,pady=14)
+root.configure(padx=20,pady=18,bg="#20242b")
 ctl=Controller(root)
 ctl.status=tk.StringVar(value="R: بدء/إيقاف التسجيل | B: تشغيل أثناء الضغط")
 ctl.mode=tk.StringVar(value="الحالة: جاهز")
-tk.Label(root,text="SpeedTellyBridge",font=("Segoe UI",16,"bold")).pack(anchor="w")
-tk.Label(root,textvariable=ctl.mode,font=("Segoe UI",10)).pack(anchor="w",pady=(10,2))
-tk.Label(root,textvariable=ctl.status,wraplength=350,justify="left").pack(anchor="w",pady=6)
-tk.Label(root,text="R يسجل حركاتك الفعلية. اضغط R للحفظ، ثم استمر ضاغطاً B للتشغيل.").pack(anchor="w",pady=4)
-tk.Label(root,text="التسجيل محفوظ محلياً داخل AppData.").pack(anchor="w")
+tk.Label(root,text="SpeedTellyBridge",font=("Segoe UI",18,"bold"),bg="#20242b",fg="#ffffff").pack(anchor="w")
+tk.Label(root,textvariable=ctl.mode,font=("Segoe UI",12,"bold"),bg="#20242b",fg="#55dd99").pack(anchor="w",pady=(12,4))
+tk.Label(root,textvariable=ctl.status,wraplength=420,justify="left",bg="#20242b",fg="#ffffff").pack(anchor="w",pady=7)
+tk.Label(root,text="R: بدء التسجيل / حفظه\nB: إعادة الحركة أثناء استمرار الضغط فقط",bg="#20242b",fg="#d8dee9",justify="left").pack(anchor="w",pady=5)
+tk.Label(root,text="يحفظ آخر تسجيل محلياً داخل AppData.",bg="#20242b",fg="#aab4c3").pack(anchor="w")
 threading.Thread(target=ctl.hook_thread,daemon=True).start()
 root.protocol("WM_DELETE_WINDOW",ctl.close)
 root.mainloop()
