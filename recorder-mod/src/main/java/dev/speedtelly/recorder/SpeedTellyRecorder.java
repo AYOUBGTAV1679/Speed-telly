@@ -4,7 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
-import net.minecraftforge.client.ClientRegistry;
+import net.minecraftforge.fml.client.registry.ClientRegistry;
 import net.minecraftforge.client.event.RenderGameOverlayEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
@@ -118,7 +118,7 @@ public class SpeedTellyRecorder {
             if (down != lastKeys[i]) add("k", virtualKeys[i], down);
             lastKeys[i] = down;
         }
-        add("s", yaw, pitch, keyState(0), keyState(1), keyState(2), keyState(3),
+        add("s", yaw, pitch, mc.thePlayer.posX, mc.thePlayer.posY, mc.thePlayer.posZ, keyState(0), keyState(1), keyState(2), keyState(3),
                 keyState(4), keyState(5), keyState(6));
         for (int i = 0; i < 3; i++) {
             boolean down = Mouse.isButtonDown(i);
