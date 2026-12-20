@@ -91,6 +91,24 @@ class GeometryTests(unittest.TestCase):
             self.assertTrue(math.isfinite(yaw))
             self.assertLessEqual(abs(pitch), 90.0)
 
+    def test_aim_candidates_point_at_the_requested_face(self):
+        cases = [
+            ((0.5, -1.12, -2.0), Face((0, 0, 0), 2), 3),
+            ((0.5, -1.12, 3.0), Face((0, 0, 0), 3), 3),
+            ((-2.0, -1.12, 0.5), Face((0, 0, 0), 4), 4),
+            ((3.0, -1.12, 0.5), Face((0, 0, 0), 5), 5),
+            ((0.5, -3.62, 0.5), Face((0, 0, 0), 0), 3),
+            ((0.5, 1.38, 0.5), Face((0, 0, 0), 1), 3),
+        ]
+        for position, face, outward in cases:
+            with self.subTest(position=position, side=face.side):
+                candidates = aim_candidates(position, face, outward)
+                self.assertTrue(candidates)
+                self.assertTrue(any(
+                    ray_aabb_face(position, yaw, pitch, face.anchor) == face.side
+                    for pitch, yaw in candidates
+                ))
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
