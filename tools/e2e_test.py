@@ -3,6 +3,7 @@ sys.path.insert(0, ".")
 import speed_telly_bridge as stb
 
 OUT = "e2e_out"; os.makedirs(OUT, exist_ok=True)
+os.environ["STB_DEBUG"] = "1"; sys.stderr = open(f"{OUT}/stderr.txt", "w", buffering=1)
 logs = []
 def log(m): logs.append(str(m)); print(m, flush=True)
 res = {"checks": {}, "notes": []}
@@ -82,6 +83,7 @@ try:
     else:
         check("vision_pitch", False, "vision unavailable (mss/numpy missing?)")
 
+    b.focus_game(); stb.U32.ShowWindow(b.hwnd, 9); time.sleep(0.5)
     eng.zero_pitch(27); time.sleep(0.3); yaw_ref = truth()["yaw"]
     b.game_foreground = lambda: True                              # math test: do not depend on runner focus rules
     for i in range(3):
