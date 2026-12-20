@@ -39,6 +39,10 @@ class INPUT(ctypes.Structure):
     _anonymous_=("u",)
     _fields_=[("type",wintypes.DWORD),("u",INPUTUNION)]
 
+GetAsyncKeyState=user32.GetAsyncKeyState
+GetAsyncKeyState.argtypes=[wintypes.INT]
+GetAsyncKeyState.restype=wintypes.SHORT
+
 SendInput=user32.SendInput
 SendInput.argtypes=[wintypes.UINT,ctypes.POINTER(INPUT),ctypes.c_int]
 SendInput.restype=wintypes.UINT
@@ -74,6 +78,7 @@ class Controller:
         self.held=set()
         self.hotkey_down=set()
         self.hooks=[]
+        self.poll_stop=threading.Event()
         self.command_queue=queue.Queue()
         self.command_worker=threading.Thread(target=self.command_loop,daemon=True)
         self.command_worker.start()
@@ -138,7 +143,7 @@ class Controller:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
                 sock.settimeout(0.35)
                 if command == "START":
-                    payload=("START\\n"+str(self.profile.resolve())).encode("utf-8")
+                    payload=("START|"+str(self.profile.resolve())).encode("utf-8")
                 else:
                     payload=b"STOP"
                 sock.sendto(payload, ("127.0.0.1", 47621))
@@ -203,22 +208,15 @@ class Controller:
         i=INPUT(type=INPUT_MOUSE,mi=MOUSEINPUT(dx=dx,dy=dy,mouseData=wheel & 0xffffffff,dwFlags=flags))
         SendInput(1,ctypes.byref(i),ctypes.sizeof(INPUT))
 
-    def keyboard_hook(self,nCode,wParam,lParam):
-        if nCode==0:
-            k=ctypes.cast(lParam,ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
-            if not (k.flags & LLKHF_INJECTED):
-                down=wParam in (WM_KEYDOWN,WM_SYSKEYDOWN)
-                up=wParam in (WM_KEYUP,WM_SYSKEYUP)
-                if k.vkCode == 0x42:
-                    if down and k.vkCode not in self.hotkey_down:
-                        self.hotkey_down.add(k.vkCode)
-                        self.command_queue.put("START_PLAY")
-                    elif up and k.vkCode in self.hotkey_down:
-                        self.hotkey_down.discard(k.vkCode)
-                        self.command_queue.put("STOP_PLAY")
-                    return 1
-                if (down or up) and k.vkCode != 0x52: self.add("k",int(k.vkCode),down)
-        return CallNextHookEx(None,nCode,wParam,lParam)
+    def hotkey_poll_loop(self):
+        was_down = False
+        while not self.poll_stop.wait(0.01):
+            is_down = bool(GetAsyncKeyState(0x42) & 0x8000)
+            if is_down and not was_down:
+                self.command_queue.put("START_PLAY")
+            elif was_down and not is_down:
+                self.command_queue.put("STOP_PLAY")
+            was_down = is_down
 
     def mouse_hook(self,nCode,wParam,lParam):
         if nCode==0:
@@ -242,19 +240,8 @@ class Controller:
         return CallNextHookEx(None,nCode,wParam,lParam)
 
     def hook_thread(self):
-        self.kb_cb=ctypes.WINFUNCTYPE(ctypes.c_ssize_t,ctypes.c_int,wintypes.WPARAM,wintypes.LPARAM)(self.keyboard_hook)
-        module=GetModuleHandleW(None)
-        self.hooks=[
-            SetWindowsHookExW(WH_KEYBOARD_LL,ctypes.cast(self.kb_cb,ctypes.c_void_p),module,0)
-        ]
-        if not all(self.hooks):
-            err=ctypes.get_last_error()
-            self.say(f"فشل تشغيل مراقبة الإدخال (Windows error {err}). شغّل البرنامج مجدداً.")
-            return
-        self.say("المراقبة تعمل. اضغط R داخل Minecraft للتسجيل، واستورد STBR ثم اضغط B للتشغيل.")
-        msg=wintypes.MSG()
-        while GetMessageW(ctypes.byref(msg),None,0,0)>0:
-            user32.TranslateMessage(ctypes.byref(msg)); user32.DispatchMessageW(ctypes.byref(msg))
+        self.say("جاهز. المود يسجل عند الضغط على R؛ اضغط B مطولاً للتشغيل دون حجب حركة لوحة المفاتيح.")
+        self.hotkey_poll_loop()
 
     def import_recording(self):
         path=filedialog.askopenfilename(title="Import STBR recording",filetypes=[("SpeedTelly recording","*.stbr"),("All files","*.*")])
@@ -277,6 +264,7 @@ class Controller:
         self.ui.after(150,self.refresh)
 
     def close(self):
+        self.poll_stop.set()
         self.stop_play.set()
         try: self.command_queue.put_nowait("STOP")
         except Exception: pass
