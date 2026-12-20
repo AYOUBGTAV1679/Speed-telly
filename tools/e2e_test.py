@@ -131,7 +131,7 @@ try:
 
         # ---------------- phase C: crosshair aiming (STB2 packet: block under the crosshair)
         def run_segments(aim):
-            cfg["crosshair_aim"] = aim; prepare()
+            cfg["crosshair_aim"] = aim; cfg["face_pitch"] = False; prepare()
             json.dump({"yaw": truth()["yaw"]}, open("fake_fwd.json", "w")); time.sleep(0.3)
             eng.init_bridge(); eng.yaw_ref = None; eng.zero_pitch(27); time.sleep(0.3)
             g0, b0 = truth()["good"], truth()["bad"]
@@ -141,6 +141,16 @@ try:
         log(f"crosshair_aim OFF: {gb} clicks on a valid face, {bb} wasted")
         gv, bv = run_segments(True)
         check("C_crosshair_aim", gv >= 15 and bv <= 2, f"aim ON: {gv} valid clicks, {bv} wasted (aim OFF was {gb} valid, {bb} wasted)")
+
+        # ---------------- phase D: exact face pitch from the mod (STB3), face far outside the search range
+        cfg["crosshair_aim"] = True; cfg["face_pitch"] = True; prepare()
+        json.dump({"mode": "faces", "nonce": time.time()}, open("fake_mode.json", "w")); time.sleep(0.5)
+        json.dump({"yaw": truth()["yaw"]}, open("fake_fwd.json", "w")); time.sleep(0.3)
+        eng.init_bridge(); eng.yaw_ref = None; eng.zero_pitch(27); time.sleep(0.4)
+        g0, b0 = truth()["good"], truth()["bad"]
+        for i in range(6): eng.segment("opener4" if i == 0 else "speed", jump=False); time.sleep(0.2)
+        time.sleep(0.4); t3 = truth(); gd, bd = t3["good"] - g0, t3["bad"] - b0
+        check("D_face_pitch", gd >= 10 and bd <= 3, f"exact face pitch: {gd} valid clicks, {bd} wasted (target face 60-62 deg, search range could not reach it)")
 except Exception:
     log(traceback.format_exc()); res["notes"].append("exception: " + traceback.format_exc()[-600:])
 finally:

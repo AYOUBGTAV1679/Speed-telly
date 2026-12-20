@@ -41,6 +41,7 @@ DEFAULTS = {
     # mouse
     "sens": 0.5,          # vanilla options.txt mouseSensitivity (0.5 = 100%)
     "mouse_scale": 1.0,   # fine tune with the "Test 180" button
+    "face_pitch": True,     # exact per-face pitch from the mod (raycast), like BridgeAim in the original mod
     "crosshair_aim": True,  # with the link: search the pitch and click only while the crosshair is on a valid face
     "use_link": True,     # direct link to the game via the StbLink Weave mod (exact angles); falls back to screen assist
     "vision": True,       # screen assist: horizon pitch check + frozen-screen stop (needs mss + numpy)
@@ -233,11 +234,14 @@ class LinkReader(threading.Thread):
             try:
                 data, _ = self.sock.recvfrom(256)
                 p = data.decode("ascii", "ignore").split()
-                if len(p) >= 5 and p[0] in ("STB1", "STB2"):
+                if len(p) >= 5 and p[0] in ("STB1", "STB2", "STB3"):
                     ex = None
-                    if p[0] == "STB2" and len(p) >= 14:
+                    if p[0] in ("STB2", "STB3") and len(p) >= 14:
                         ex = {"pos": (float(p[5]), float(p[6]), float(p[7])), "ground": int(p[8]), "hit": int(p[9]),
                               "block": (int(p[10]), int(p[11]), int(p[12])), "side": int(p[13])}
+                        if p[0] == "STB3" and len(p) >= 37:
+                            f = [(float(p[17 + 2 * i]), int(p[18 + 2 * i])) for i in range(10)]
+                            ex["ledge"] = (int(p[14]), int(p[15]), int(p[16])); ex["faces"] = {"speed": f[:5], "flat": f[5:]}
                     with self.lock: self.last = (float(p[1]), float(p[2]), int(p[3]), int(p[4]), time.perf_counter(), ex)
             except Exception:
                 pass
@@ -247,6 +251,13 @@ class LinkReader(threading.Thread):
         with self.lock: l = self.last
         if not l or time.perf_counter() - l[4] > max_age: return None
         return l[0], l[1], l[2], l[3]
+
+    def send(self, text):
+        """Command to the mod (UDP 127.0.0.1:25578)."""
+        try:
+            if self.sock: self.sock.sendto(text.encode("ascii"), ("127.0.0.1", 25578))
+        except OSError:
+            pass
 
     def info(self, max_age=0.5):
         """Extra data from the STB2 packet (position, onGround, block under the crosshair) or None."""
@@ -458,6 +469,28 @@ class Engine(threading.Thread):
         self.outward = (3, 4, 2, 5)[q]                          # yaw 0 = south, 90 = west, 180 = north, 270 = east
         x, y, z = inf["pos"]
         self.ledge = (int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z)))
+        self.bridge_set()
+
+    def bridge_set(self, ledge=None):
+        """Tell the mod which ledge/direction to compute the exact face pitches for."""
+        if ledge is not None: self.ledge = ledge
+        if self.ledge is not None and self.outward is not None:
+            self.link.send("SET %d %d %d %d" % (*self.ledge, self.outward))
+
+    def refresh_ledge(self):
+        """New takeoff block = the block under the feet right now (like 'takeoff' in the original mod)."""
+        inf = self.link.info()
+        if not inf or self.outward is None: return
+        x, y, z = inf["pos"]; self.bridge_set((int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z))))
+
+    def face_pitch(self, series):
+        """Exact pitch (from the mod's raycast) for the first face of this series that is not built yet, or None."""
+        inf = self.link.info()
+        if not inf or "faces" not in inf or inf.get("ledge") != self.ledge: return None
+        for pitch, placed in inf["faces"][series]:
+            if placed: continue
+            return pitch if (pitch == pitch and 35.0 <= pitch <= 89.0) else None
+        return None
 
     def crosshair_ok(self):
         """True when the crosshair is on a face the bridge can be extended from (same idea as the original mod's raycast check)."""
@@ -596,6 +629,9 @@ class Engine(threading.Thread):
                 ey = self._wrap(self.yaw_ref - a[0]); ep = p_start - a[1]
                 dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0; dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
                 if dx0 or dy0: self.b.mouse_move(dx0, dy0)
+        series = "flat" if kind in ("opener4", "opener5", "flat") else "speed"
+        pp_box = [pp]; use_faces = bool(cfg.get("face_pitch", True)) and self.link_ok() and self.outward is not None
+        if use_faces and kind not in ("opener4", "opener5"): self.refresh_ledge()
         aim_on = bool(cfg.get("crosshair_aim", True)) and self.link_ok() and self.link.info() is not None and self.outward is not None
         srch = {"off": 0.0, "dir": -1.0, "t": 0.0, "found": False}
         gen = CPSGen(cfg["cps_min"], cfg["cps_max"], rng)
@@ -607,7 +643,7 @@ class Engine(threading.Thread):
             return turn * (a - r)
         def pit_at(t):
             down = ramp(t, max(0, b0 - .06 * dur), b1 + .02 * dur); up = ramp(t, f0, f1)
-            return p_start + (pp - p_start) * down + (p_end - pp) * up
+            return p_start + (pp_box[0] - p_start) * down + (p_end - pp_box[0]) * up
 
         self.press("sprint", True)
         t0 = time.perf_counter(); jump_off = t0 + rng.uniform(.055, .085)
@@ -624,6 +660,9 @@ class Engine(threading.Thread):
                 r = self.pitch_error(p_end)
                 if r and 1.5 <= abs(r[0]) <= 12.0:
                     trim += int(round(r[0] * cpd)); self.log("pitch fix: saw %.1f, wanted %.1f" % (r[1], p_end))
+            if use_faces and (k0 - 0.12 * dur) <= t <= k1:               # exact aim, recomputed every frame like the original mod
+                v = self.face_pitch(series)
+                if v is not None: pp_box[0] = v
             if aim_on and k0 <= t <= k1 and not srch["found"]:           # search the pitch until the crosshair is on a valid face
                 if self.crosshair_ok(): srch["found"] = True
                 elif now - srch["t"] >= 0.015:

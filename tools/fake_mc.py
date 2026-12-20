@@ -29,6 +29,20 @@ rows = (np.arange(H) + 0.5)[:, None]
 clock = pygame.time.Clock()
 state_path = os.environ.get("FAKE_STATE", "fake_state.json")
 usock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); seq = 0
+import threading
+ledge = [None]
+def listen():
+    rx = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: rx.bind(("127.0.0.1", 25578))
+    except OSError: return
+    while True:
+        try:
+            t = rx.recvfrom(128)[0].decode().split()
+            if t[0] == "SET": ledge[0] = (int(t[1]), int(t[2]), int(t[3]))
+            elif t[0] == "CLEAR": ledge[0] = None
+        except Exception: pass
+threading.Thread(target=listen, daemon=True).start()
+mode = {"mode": "search", "nonce": None}; fgood = 0
 print("fake game up, sens", SENS, "dpc", DPC, flush=True)
 
 def render():
@@ -55,10 +69,13 @@ OUT = {0: (3, (0, 1)), 1: (4, (-1, 0)), 2: (2, (0, -1)), 3: (5, (1, 0))}
 def forward_yaw():
     try: return float(json.load(open("fake_fwd.json"))["yaw"])
     except Exception: return 0.0
+def face_target():
+    return 60.0 + 0.4 * min(4, fgood // 3)             # first unplaced face (far outside any search range)
 def crosshair():
     F = forward_yaw(); side, (ox, oz) = OUT[int(round((F % 360) / 90)) % 4]
     d = ((yaw - (F + 180)) + 180) % 360 - 180
-    ok = abs(d) < 20 and 72 <= pitch <= 78
+    if mode["mode"] == "faces": ok = abs(d) < 20 and abs(pitch - face_target()) < 2.0
+    else: ok = abs(d) < 20 and 72 <= pitch <= 78
     return ok, (ox, 64, oz), side
 
 running = True
@@ -66,8 +83,13 @@ while running:
     for e in pygame.event.get():
         if e.type == pygame.QUIT: running = False
         if e.type == pygame.MOUSEBUTTONDOWN and e.button == 3:
-            if crosshair()[0]: good += 1
+            if crosshair()[0]:
+                good += 1; fgood += 1 if mode["mode"] == "faces" else 0
             else: bad += 1
+    try:
+        mj = json.load(open("fake_mode.json"))
+        if mj.get("nonce") != mode["nonce"]: mode.update(mj); fgood = 0
+    except Exception: pass
     dx, dy = pygame.mouse.get_rel()
     yaw = (yaw + dx * DPC) % 360
     pitch = max(-90.0, min(90.0, pitch + dy * DPC))
@@ -80,6 +102,9 @@ while running:
     if os.environ.get("FAKE_LINK", "1") == "1":
         seq += 1
         ok, blk, side = crosshair()
-        try: usock.sendto(f"STB2 {yaw:.4f} {pitch:.4f} 0 {seq} 0.5 65.0 0.5 1 {1 if ok else 0} {blk[0]} {blk[1]} {blk[2]} {side if ok else -1}".encode(), ("127.0.0.1", 25577))
+        lg = ledge[0] or (0, 0, 0)
+        if mode["mode"] == "faces" and ledge[0]: fc = " ".join(f"{60.0 + 0.4 * i:.3f} {1 if fgood >= 3 * (i + 1) else 0}" for i in range(5)); fc = fc + " " + fc
+        else: fc = " ".join(["NaN 0"] * 10)
+        try: usock.sendto(f"STB3 {yaw:.4f} {pitch:.4f} 0 {seq} 0.5 65.0 0.5 1 {1 if ok else 0} {blk[0]} {blk[1]} {blk[2]} {side if ok else -1} {lg[0]} {lg[1]} {lg[2]} {fc}".encode(), ("127.0.0.1", 25577))
         except OSError: pass
     clock.tick(60)
