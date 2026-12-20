@@ -120,7 +120,7 @@ public class SpeedTellyRecorder {
                 keyState(4), keyState(5), keyState(6));
         for (int i = 0; i < 3; i++) {
             boolean down = Mouse.isButtonDown(i);
-            if (down != lastMouse[i]) add("b", i == 0 ? 1 : i == 1 ? 2 : 4, down);
+            if (down != lastMouse[i]) add("b", i == 0 ? 2 : i == 1 ? 8 : 32, down);
             lastMouse[i] = down;
         }
     }
