@@ -35,10 +35,10 @@ def render():
     yh = H / 2 - F * math.tan(math.radians(p))
     img = np.zeros((H, W, 3), np.float32)
     sky = rows < yh
-    sky_c = np.array([150, 195, 245], np.float32) - rows * 0.15
+    sky_c = np.array([150, 195, 245], np.float32)[None, None, :] - rows[:, :, None] * 0.15
     ground_tex = 18 * np.sin(cy[None, :] * 1.7 + rows * 0.9) + 10 * np.sin(cy[None, :] * 0.37)
     ground = np.array([60, 125, 50], np.float32)[None, None, :] + ground_tex[:, :, None]
-    img[:] = np.where(sky[:, :, None], sky_c[:, :, None] * np.ones((1, W, 3), np.float32), ground)
+    img[:] = np.where(sky[:, :, None], sky_c, ground)
     h = height[bins][None, :]
     pill = present[bins][None, :] & (rows >= yh - h) & (rows < yh)
     img = np.where(pill[:, :, None], colour[bins][None, :, :].astype(np.float32), img)
