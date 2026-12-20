@@ -59,7 +59,8 @@ while running:
     pitch = max(-90.0, min(90.0, pitch + dy * DPC))
     surf = pygame.surfarray.make_surface(render().swapaxes(0, 1))
     screen.blit(pygame.transform.scale(surf, (WIN_W, WIN_H)), (0, 0)); pygame.display.flip()
-    tmp = state_path + ".tmp"
-    with open(tmp, "w") as f: json.dump({"yaw": yaw, "pitch": pitch, "t": time.time(), "focused": bool(pygame.key.get_focused())}, f)
-    os.replace(tmp, state_path)
+    try:
+        with open(state_path, "w") as f: json.dump({"yaw": yaw, "pitch": pitch, "t": time.time(), "focused": bool(pygame.key.get_focused())}, f)
+    except OSError:
+        pass                                           # reader had the file open this frame; next frame wins
     clock.tick(60)

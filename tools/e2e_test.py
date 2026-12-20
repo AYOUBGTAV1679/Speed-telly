@@ -11,7 +11,9 @@ res = {"checks": {}, "notes": []}
 def truth():
     for _ in range(50):
         try:
-            with open("fake_state.json") as f: return json.load(f)
+            with open("fake_state.json") as f: d = json.load(f)
+            if time.time() - d["t"] < 1.0: return d          # stale state = the stand-in game froze
+            time.sleep(0.05)
         except Exception: time.sleep(0.05)
     raise RuntimeError("no fake_state.json")
 
