@@ -170,6 +170,8 @@ class Controller:
                     elif up:
                         self.stop_play.set()
                 elif down or up: self.add("k",int(k.vkCode),down)
+                if k.vkCode in (0x52,0x42):
+                    return 1
         return CallNextHookEx(None,nCode,wParam,lParam)
 
     def mouse_hook(self,nCode,wParam,lParam):
