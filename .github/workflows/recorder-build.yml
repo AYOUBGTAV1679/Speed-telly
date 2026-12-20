@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-recorder:
@@ -31,3 +31,12 @@ jobs:
         with:
           name: SpeedTellyRecorder-Forge-1.8.9
           path: recorder-mod/build/libs/SpeedTellyRecorder-1.8.9-0.1.0.jar
+
+      - name: Publish recorder JAR to latest release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --target main --title "Latest build" --notes "SpeedTellyBridge and Forge 1.8.9 recorder."
+          gh release delete-asset latest SpeedTellyRecorder-1.8.9-0.1.0.jar --yes || true
+          gh release upload latest recorder-mod/build/libs/SpeedTellyRecorder-1.8.9-0.1.0.jar
