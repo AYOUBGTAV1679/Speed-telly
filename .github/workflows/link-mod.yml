@@ -1,7 +1,7 @@
 name: Build StbLink (Weave mod for Lunar 1.8.9)
 on:
   push:
-    branches: [link-mod, link-v2, link-v3]
+    branches: [link-mod, link-v2, link-v3, link-v4]
   workflow_dispatch:
 permissions:
   contents: write

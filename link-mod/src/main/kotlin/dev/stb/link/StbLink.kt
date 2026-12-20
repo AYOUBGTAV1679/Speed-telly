@@ -20,10 +20,10 @@ import kotlin.math.sqrt
  * Link between the game and the Speed Telly Bridge app (singleplayer / private worlds).
  *
  * Game -> app, once per rendered frame, UDP 127.0.0.1:25577:
- *   STB3 yaw pitch screenOpen seq x y z onGround hit bx by bz side  lx ly lz  (pitch placed) x5 speed faces, x5 flat faces
+ *   STB4 yaw pitch screenOpen seq x y z onGround hit bx by bz side  lx ly lz  (pitch yaw placed) x5 speed faces, x5 flat faces
  *   hit/bx/by/bz/side = block under the crosshair (side: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east)
  *   lx ly lz = the ledge the face list was computed for
- *   face pitch = the pitch that puts the crosshair on that face (raycast, like BridgeAim of the original mod), NaN if unreachable
+ *   face pitch/yaw = the camera angles that put the crosshair on the centre of that face (raycast-checked, like BridgeAim of the original mod), NaN if unreachable
  *   placed = 1 when the block that this face would create already exists
  * App -> game, UDP 127.0.0.1:25578:  "SET x y z side" (takeoff ledge + travel direction)  /  "CLEAR"
  */
@@ -68,14 +68,14 @@ class StbLink : ModInitializer {
                 }
                 val sb = StringBuilder()
                 sb.append(String.format(
-                    Locale.ROOT, "STB3 %.4f %.4f %d %d %.4f %.4f %.4f %d %d %d %d %d %d",
+                    Locale.ROOT, "STB4 %.4f %.4f %d %d %.4f %.4f %.4f %d %d %d %d %d %d",
                     player.rotationYaw, player.rotationPitch, if (mc.currentScreen != null) 1 else 0, seq++,
                     player.posX, player.posY, player.posZ, if (player.onGround) 1 else 0, hit, bx, by, bz, side
                 ))
                 val s = setup
                 if (s == null) {
                     sb.append(" 0 0 0")
-                    for (i in 0 until 10) sb.append(" NaN 0")
+                    for (i in 0 until 10) sb.append(" NaN NaN 0")
                 } else {
                     sb.append(" ${s.ledge.x} ${s.ledge.y} ${s.ledge.z}")
                     val eye = player.getPositionEyes(1.0f)
@@ -109,37 +109,35 @@ class StbLink : ModInitializer {
     private fun appendFace(sb: StringBuilder, mc: Minecraft, eye: Vec3, reach: Double, s: Setup, f: Face) {
         val world = mc.theWorld
         val placed = if (world != null && !world.isAirBlock(f.anchor.offset(f.side))) 1 else 0
-        val pitch = facePitch(mc, eye, reach, s, f)
-        sb.append(String.format(Locale.ROOT, " %.3f %d", pitch, placed))
+        val aim = faceAim(mc, eye, reach, s, f)
+        if (aim == null) sb.append(String.format(Locale.ROOT, " NaN NaN %d", placed))
+        else sb.append(String.format(Locale.ROOT, " %.3f %.3f %d", aim[0], aim[1], placed))
     }
 
-    /** Port of BridgeAim.pitch: the pitch that makes a raycast from the eye hit exactly this face. */
-    private fun facePitch(mc: Minecraft, eye: Vec3, reach: Double, s: Setup, f: Face): Double {
-        val world = mc.theWorld ?: return Double.NaN
+    /** Port of BridgeAim.pitch, extended: returns [pitch, yaw] that put the crosshair on this face (centre line), or null. */
+    private fun faceAim(mc: Minecraft, eye: Vec3, reach: Double, s: Setup, f: Face): DoubleArray? {
+        val world = mc.theWorld ?: return null
         val o = s.out
         val ox = o.frontOffsetX.toDouble(); val oz = o.frontOffsetZ.toDouble()
-        val hx = -ox; val hz = -oz                                   // looking back along the bridge
-        val outerX = f.anchor.x + 0.5 + ox * 0.5
-        val outerZ = f.anchor.z + 0.5 + oz * 0.5
         val top = f.side == EnumFacing.UP
         val fractions = if (top) doubleArrayOf(0.5, 0.15, 0.85, 0.03, 0.97) else doubleArrayOf(0.55, 0.85, 0.25, 0.96)
+        val cx = f.anchor.x + 0.5; val cz = f.anchor.z + 0.5
         for (frac in fractions) {
-            val px = outerX - (if (top) ox * frac else 0.0)
-            val pz = outerZ - (if (top) oz * frac else 0.0)
-            val run = if (o.axis == EnumFacing.Axis.X) (px - eye.xCoord) / hx else (pz - eye.zCoord) / hz
-            if (!(run > 0 && run < reach)) continue
-            val rise = f.anchor.y + (if (top) 1.0 else frac) - eye.yCoord
-            val rx = hx * run; val rz = hz * run
-            val len2 = rx * rx + rise * rise + rz * rz
-            if (len2 > reach * reach) continue
-            val len = sqrt(len2)
-            val end = Vec3(eye.xCoord + rx / len * reach, eye.yCoord + rise / len * reach, eye.zCoord + rz / len * reach)
+            val along = if (top) 0.5 - frac else 0.5
+            val px = cx + ox * along; val pz = cz + oz * along
+            val py = f.anchor.y + (if (top) 1.0 else frac)
+            val dx = px - eye.xCoord; val dy = py - eye.yCoord; val dz = pz - eye.zCoord
+            if ((eye.xCoord - px) * ox + (eye.zCoord - pz) * oz <= 0.0) continue      // must stand on the outward side, looking back
+            val len = sqrt(dx * dx + dy * dy + dz * dz)
+            if (len < 1e-6 || len > reach) continue
+            val end = Vec3(eye.xCoord + dx / len * reach, eye.yCoord + dy / len * reach, eye.zCoord + dz / len * reach)
             val hit = world.rayTraceBlocks(eye, end, false, false, false)
             if (hit != null && hit.typeOfHit == MovingObjectPosition.MovingObjectType.BLOCK &&
                 hit.blockPos == f.anchor && hit.sideHit == f.side) {
-                return Math.toDegrees(atan2(-rise, run))
+                val horiz = sqrt(dx * dx + dz * dz)
+                return doubleArrayOf(Math.toDegrees(atan2(-dy, horiz)), Math.toDegrees(atan2(-dx, dz)))
             }
         }
-        return Double.NaN
+        return null
     }
 }
