@@ -243,10 +243,10 @@ public class SpeedTellyRecorder {
             mc.thePlayer.rotationPitch = row.get(3).getAsFloat();
             // The snapshot is authoritative: restore all movement-key states every tick.
             // This prevents a missed edge or a key-state reset by Minecraft from freezing replay.
-            if (row.size() >= 15) {
+            if (row.size() >= 14) {
                 int[] keys = movementKeyCodes();
                 for (int i = 0; i < 7; i++) {
-                    KeyBinding.setKeyBindState(keys[i], row.get(8 + i).getAsBoolean());
+                    KeyBinding.setKeyBindState(keys[i], row.get(7 + i).getAsBoolean());
                 }
             }
         } else if ("k".equals(type)) {
