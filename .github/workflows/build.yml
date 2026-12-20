@@ -2,7 +2,7 @@ name: Build Windows exe
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/standalone-screen-aim]
   workflow_dispatch:
 
 permissions:
@@ -38,6 +38,7 @@ jobs:
           name: SpeedTellyBridge-exe
           path: dist/SpeedTellyBridge.exe
       - name: "Publish direct-download release (non-destructive, keeps the mod jars already there)"
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
