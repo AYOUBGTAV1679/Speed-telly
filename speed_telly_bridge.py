@@ -821,7 +821,16 @@ class Engine(threading.Thread):
 
     def _rec_row(self, ev=""):
         a = self.link.angles(); inf = self.link.info()
-        if not a: row = "%.3f,,,,,,,,,,,,,%s\n" % (time.perf_counter() - self.rec_t0, ev)
+        if not a:
+            s = self.screen_state(max_age=0.7)
+            if not s:
+                row = "%.3f,,,,,,,,,,,,,%s\n" % (time.perf_counter() - self.rec_t0, ev)
+            else:
+                blk = s.target or (0, 0, 0)
+                row = "%.3f,%.2f,%.2f,%.3f,%.3f,%.3f,-1,%d,-1,%d,%d,%d,%s,%s\n" % (
+                    time.perf_counter() - self.rec_t0, s.yaw, s.pitch, s.x, s.y, s.z,
+                    1 if s.target else 0, blk[0], blk[1], blk[2],
+                    "%d:%d:%d" % self.ledge if self.ledge else "", ev)
         else:
             x, y, z = inf["pos"] if inf else (0, 0, 0)
             blk = inf["block"] if inf else (0, 0, 0)
