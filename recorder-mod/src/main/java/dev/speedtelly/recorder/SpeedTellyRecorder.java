@@ -164,7 +164,7 @@ public class SpeedTellyRecorder {
                         if (command.equals("STOP")) {
                             playbackStopRequested = true;
                             reply = "OK STOP";
-                        } else if (command.startsWith("START\\n")) {
+                        } else if (command.startsWith("START|")) {
                             String path = command.substring(6).trim();
                             try {
                                 JsonObject root = readRecording(new File(path));
