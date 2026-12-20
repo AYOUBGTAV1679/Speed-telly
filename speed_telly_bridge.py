@@ -14,6 +14,11 @@ Intended for singleplayer / your own private world or a server whose owner allow
 """
 from __future__ import annotations
 import json, math, os, queue, random, sys, threading, time
+from screen_aim import (
+    ScreenStateReader, aim_candidates as screen_aim_candidates,
+    cardinal_from_yaw, face_for as screen_face_for,
+    validate_face as screen_validate_face,
+)
 
 IS_WIN = sys.platform.startswith("win")
 APP_NAME = "SPEED TELLY BRIDGE \u2014 Windows Controller"
@@ -411,6 +416,17 @@ if IS_WIN:
             except Exception: pass
             self._sct = None
 
+        def grab_rgb(self):
+            """Capture the full Lunar/Minecraft client in RGB for F3 OCR."""
+            import mss, numpy as np
+            if not self.hwnd: raise RuntimeError("game window not found")
+            r = wintypes.RECT(); U32.GetClientRect(self.hwnd, ctypes.byref(r))
+            p = wintypes.POINT(0, 0); U32.ClientToScreen(self.hwnd, ctypes.byref(p))
+            if r.right <= 0 or r.bottom <= 0: raise RuntimeError("game client has zero size")
+            if self._sct is None: self._sct = mss.mss()
+            img = np.asarray(self._sct.grab({"left": p.x, "top": p.y, "width": r.right, "height": r.bottom}))
+            return np.ascontiguousarray(img[:, :, :3][:, :, ::-1])
+
         def grab_gray(self, full=False):
             import mss, numpy as np
             if not self.hwnd: raise RuntimeError("game window not found")
@@ -502,6 +518,13 @@ class Engine(threading.Thread):
         self.total_segments = 0; self.last_cps = 0.0
         self._prev_view = None; self._frozen = 0
         self.link = LinkReader(int(cfg.get("link_port", 25577))); self.link.start()
+        self.screen_reader = None
+        if hasattr(self.b, "grab_rgb"):
+            try:
+                self.screen_reader = ScreenStateReader(self.b.grab_rgb, self.log, interval=0.08)
+                self.screen_reader.start()
+            except Exception as exc:
+                self.log("F3 screen reader could not start: %s" % exc)
         self.yaw_ref = None; self._link_state = None; self.ledge = None; self.outward = None; self.start_y = None
         self.profile = None; self.rec_toggle = False; self.recording = False; self.load_profile()
 
@@ -572,7 +595,9 @@ class Engine(threading.Thread):
             len(sg), sum(x["dur"] for x in sg) / len(sg), sum(len(x["clicks"]) for x in sg) / len(sg), path))
 
     def copy_on(self):
-        return bool(self.cfg.get("copy_mod")) and bool(self.profile)
+        # Recorded replay needs per-tick mod telemetry; in no-mod mode use the
+        # live F3 face-target path instead of falling back to blind replay.
+        return bool(self.cfg.get("copy_mod")) and bool(self.profile) and self.link_ok()
 
     def pick_replay(self, first):
         sg = self.profile["segments"]
@@ -651,21 +676,68 @@ class Engine(threading.Thread):
         a = self.link.angles()
         return bool(a) and not a[2]
 
+    def screen_state(self, max_age=0.65):
+        return self.screen_reader.get(max_age) if self.screen_reader is not None else None
+
+    def pose_snapshot(self, max_age=0.65):
+        """Current camera pose and monotonically changing sample id; mod data takes priority."""
+        if self.link_ok():
+            a = self.link.angles()
+            if a: return a[0], a[1], a[3]
+        s = self.screen_state(max_age)
+        if s: return s.yaw, s.pitch, s.sequence
+        return None
+
+    def wait_screen_after(self, sequence, timeout=0.9):
+        end = time.perf_counter() + timeout
+        while time.perf_counter() < end and not self.panic:
+            s = self.screen_state(max_age=1.0)
+            if s and s.sequence != sequence: return s
+            time.sleep(0.01)
+        return self.screen_state(max_age=1.0)
+
+    def screen_steer(self, yaw=None, pitch=None, iterations=12, tolerance=0.45):
+        """Closed-loop camera correction using the numeric F3 yaw/pitch values."""
+        for _ in range(iterations):
+            s = self.screen_state(max_age=0.8)
+            if not s: return False
+            ey = self._wrap(yaw - s.yaw) if yaw is not None else 0.0
+            ep = pitch - s.pitch if pitch is not None else 0.0
+            if abs(ey) <= tolerance and abs(ep) <= tolerance: return True
+            dx = int(round(max(-8.0, min(8.0, ey * 0.72)) * self.cpd()))
+            dy = int(round(max(-8.0, min(8.0, ep * 0.72)) * self.cpd()))
+            if dx or dy: self.move_counts(dx, dy)
+            self.wait_screen_after(s.sequence, 0.7)
+        s = self.screen_state(max_age=0.8)
+        if not s: return False
+        return (yaw is None or abs(self._wrap(yaw - s.yaw)) <= 1.25) and (pitch is None or abs(pitch - s.pitch) <= 1.25)
+
     @staticmethod
     def _wrap(d): return (d + 180.0) % 360.0 - 180.0
 
     _OUT = {3: (0, 1), 4: (-1, 0), 2: (0, -1), 5: (1, 0)}      # EnumFacing index -> (dx, dz): south, west, north, east
 
     def init_bridge(self):
-        """Remember the takeoff ledge (block under the feet) and the travel direction at the start of a sequence."""
-        a = self.link.angles(); inf = self.link.info()
+        """Find the takeoff block and straight bridge axis from live game telemetry."""
         self.ledge = self.outward = None
-        if not a or not inf: return
-        q = int(round(((a[0] % 360.0) / 90.0))) % 4
-        self.outward = (3, 4, 2, 5)[q]                          # yaw 0 = south, 90 = west, 180 = north, 270 = east
-        x, y, z = inf["pos"]
-        self.ledge = (int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z))); self.start_y = y
-        self.bridge_set()
+        a = self.link.angles(); inf = self.link.info()
+        if a and inf:
+            self.outward = cardinal_from_yaw(a[0])
+            x, y, z = inf["pos"]
+            self.ledge = (int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z)))
+            self.start_y = y
+            self.bridge_set()
+            return
+
+        # Standalone path: vanilla 1.8.9 F3 exposes XYZ, numeric yaw/pitch and
+        # Looking at coordinates, so no Forge/Weave/mod is required.
+        s = self.screen_state(max_age=0.8)
+        if not s: return
+        self.outward = cardinal_from_yaw(s.yaw)
+        self.ledge = (int(math.floor(s.x)), int(math.floor(s.y)) - 1, int(math.floor(s.z)))
+        self.start_y = s.y
+        self.yaw_ref = s.yaw
+        self.log("Standalone telemetry: F3 pose and block coordinates detected.")
 
     def bridge_set(self, ledge=None):
         """Tell the mod which ledge/direction to compute the exact face pitches for."""
@@ -674,10 +746,21 @@ class Engine(threading.Thread):
             self.link.send("SET %d %d %d %d" % (*self.ledge, self.outward))
 
     def refresh_ledge(self):
-        """New takeoff block = the block under the feet right now (like 'takeoff' in the original mod)."""
-        inf = self.link.info()
-        if not inf or self.outward is None: return
-        x, y, z = inf["pos"]; self.bridge_set((int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z))))
+        """New takeoff block = the block under the feet right now."""
+        if self.outward is None: return
+        inf = self.link.info() if self.link_ok() else None
+        if inf:
+            x, y, z = inf["pos"]
+            ledge = (int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z)))
+        else:
+            s = self.screen_state(max_age=0.6)
+            if not s: return
+            x, y, z = s.position
+            ledge = (int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z)))
+        if self.link_ok():
+            self.bridge_set(ledge)
+        else:
+            self.ledge = ledge
 
     def face_aim(self, series):
         """(pitch, yaw) from the mod's raycast for the first face of this series that is not built yet, or None. yaw may be NaN."""
@@ -688,21 +771,43 @@ class Engine(threading.Thread):
             return (pitch, yaw) if (pitch == pitch and 35.0 <= pitch <= 89.0) else None
         return None
 
+    def screen_face_aim(self, series, index, candidate_index=0):
+        """Return one exact target (pitch,yaw,Face) using the same five-face layout as BridgeAim."""
+        s = self.screen_state(max_age=0.28)
+        if not s or self.ledge is None or self.outward is None or index >= 5:
+            return None
+        face = screen_face_for(series, self.ledge, self.outward, index)
+        candidates = screen_aim_candidates(s.position, face, self.outward)
+        if not candidates: return None
+        candidate_index = max(0, min(candidate_index, len(candidates) - 1))
+        pitch, yaw = candidates[candidate_index]
+        return pitch, yaw, face, len(candidates)
+
+    def screen_crosshair_ok(self, face):
+        # Placement requires a very recent F3 frame; stale camera/target data is unsafe.
+        s = self.screen_state(max_age=0.20)
+        return bool(s and face is not None and screen_validate_face(s, face))
+
     def face_pitch(self, series):
         r = self.face_aim(series); return r[0] if r else None
 
     def align_yaw(self):
-        """Face the bridge axis exactly at the start (like the original mod anchoring to the launch line)."""
+        """Face the bridge axis exactly at the start using live pose feedback."""
         if self.outward is None: return
         axis = {3: 0.0, 4: 90.0, 2: 180.0, 5: 270.0}[self.outward]
-        for _ in range(8):
+        if self.link_ok():
+            for _ in range(8):
+                a = self.link.angles()
+                if not a: return
+                err = self._wrap(axis - a[0])
+                if abs(err) < 0.25: break
+                seq = a[3]; self.move_counts(int(round(err * self.cpd())), 0); self.link.wait_new(seq, 0.3); self.sleep(0.04)
             a = self.link.angles()
-            if not a: return
-            err = self._wrap(axis - a[0])
-            if abs(err) < 0.25: break
-            seq = a[3]; self.move_counts(int(round(err * self.cpd())), 0); self.link.wait_new(seq, 0.3); self.sleep(0.04)
-        a = self.link.angles()
-        if a: self.yaw_ref = a[0]
+            if a: self.yaw_ref = a[0]
+        else:
+            self.screen_steer(yaw=axis, iterations=14, tolerance=0.4)
+            s = self.screen_state(max_age=0.8)
+            if s: self.yaw_ref = s.yaw
 
     # --- run recorder: one CSV per sequence in %USERPROFILE%\stb_logs (send it to whoever is debugging)
     def rec_start(self):
@@ -717,7 +822,16 @@ class Engine(threading.Thread):
 
     def _rec_row(self, ev=""):
         a = self.link.angles(); inf = self.link.info()
-        if not a: row = "%.3f,,,,,,,,,,,,,%s\n" % (time.perf_counter() - self.rec_t0, ev)
+        if not a:
+            s = self.screen_state(max_age=0.7)
+            if not s:
+                row = "%.3f,,,,,,,,,,,,,%s\n" % (time.perf_counter() - self.rec_t0, ev)
+            else:
+                blk = s.target or (0, 0, 0)
+                row = "%.3f,%.2f,%.2f,%.3f,%.3f,%.3f,-1,%d,-1,%d,%d,%d,%s,%s\n" % (
+                    time.perf_counter() - self.rec_t0, s.yaw, s.pitch, s.x, s.y, s.z,
+                    1 if s.target else 0, blk[0], blk[1], blk[2],
+                    "%d:%d:%d" % self.ledge if self.ledge else "", ev)
         else:
             x, y, z = inf["pos"] if inf else (0, 0, 0)
             blk = inf["block"] if inf else (0, 0, 0)
@@ -743,8 +857,11 @@ class Engine(threading.Thread):
             self.log("run log saved: " + self.rec_path)
 
     def fell(self):
-        inf = self.link.info()
-        return bool(inf) and self.start_y is not None and inf["pos"][1] < self.start_y - 4.0
+        inf = self.link.info() if self.link_ok() else None
+        if inf:
+            return self.start_y is not None and inf["pos"][1] < self.start_y - 4.0
+        s = self.screen_state(max_age=0.7)
+        return bool(s) and self.start_y is not None and s.y < self.start_y - 4.0
 
     def crosshair_ok(self):
         """True when the crosshair is on a face the bridge can be extended from (same idea as the original mod's raycast check)."""
@@ -786,6 +903,42 @@ class Engine(threading.Thread):
         self.log("@scale=%.4f" % new)
         return True
 
+    def screen_calibrate(self):
+        """Calibrate mouse counts against Minecraft's actual F3 yaw values, without a mod."""
+        s0 = self.screen_state(max_age=1.0)
+        if not s0:
+            self.log("F3 calibration unavailable: press F3 and keep the debug text visible.")
+            return False
+        cpd0 = self.cpd(); scale0 = self.cfg["mouse_scale"]
+        start_yaw = s0.yaw
+        ratios = []
+        for degrees in (18.0, -18.0, 18.0):
+            before = self.screen_state(max_age=0.8)
+            if not before:
+                self.log("F3 calibration stopped: debug text became unreadable.")
+                return False
+            self.move_counts(int(round(degrees * cpd0)), 0)
+            after = self.wait_screen_after(before.sequence, 1.2)
+            if not after:
+                self.log("F3 calibration stopped: no fresh yaw reading.")
+                return False
+            actual = abs(self._wrap(after.yaw - before.yaw))
+            ratios.append(actual / abs(degrees))
+        ratios.sort()
+        factor = ratios[1]
+        if factor < 0.05 or factor > 3.0:
+            self.log("F3 calibration rejected: camera response was not stable.")
+            return False
+        new = max(0.05, min(40.0, scale0 / factor))
+        self.cfg["mouse_scale"] = round(new, 4)
+        self.cfg["calibrated"] = True
+        save_cfg(self.cfg)
+        restored = self.screen_steer(yaw=start_yaw, iterations=16, tolerance=0.5)
+        self.log("F3 calibration %s: mouse scale %.4f -> %.4f (median response %.3f)." % (
+            "OK" if restored else "saved; view restore needs adjustment", scale0, new, factor))
+        self.log("@scale=%.4f" % new)
+        return restored
+
     def zero_pitch(self, to):
         if self.link_ok():                                     # closed loop on the real pitch
             try:
@@ -798,8 +951,17 @@ class Engine(threading.Thread):
                 self.pitch_deg = float(to); return
             except Exception:
                 pass
-        # Anchor on the straight-down limit (+90): any scale error then keeps the camera
-        # looking at the ground instead of drifting up into the sky.
+        # Standalone: use the numeric F3 pitch as closed-loop feedback; never assume
+        # the configured mouse sensitivity is exact.
+        s = self.screen_state(max_age=0.8)
+        if s:
+            self.screen_steer(pitch=float(to), iterations=14, tolerance=0.45)
+            s = self.screen_state(max_age=0.8)
+            if s:
+                self.pitch_deg = s.pitch
+                self.log("F3 pitch aligned: %.2f deg" % s.pitch)
+                return
+        # Legacy horizon anchor is retained only for calibration when F3 is unavailable.
         self.move_counts(0, int(round(200 * self.cpd())))
         self.move_counts(0, -int(round((90 - to) * self.cpd())))
         self.pitch_deg = float(to)
@@ -843,6 +1005,8 @@ class Engine(threading.Thread):
         if self.link_ok():
             a = self.link.angles()
             if a: return target - a[1], a[1]
+        s = self.screen_state(max_age=0.65)
+        if s: return target - s.pitch, s.pitch
         try:
             g = self.grab_full()
             est = measure_pitch(g, self.f_px(g.shape[0]))
@@ -875,19 +1039,51 @@ class Engine(threading.Thread):
         lag = rng.uniform(.05, .10)
         b0, b1 = (x * dur for x in P["back"]); k0, k1 = (x * dur for x in P["place"]); f0, f1 = (x * dur for x in P["fwd"])
         cpd = self.cpd(); sx = sy = 0; trim = 0; xtrim = 0; measured = False; yaw_t = None; yseq = -1
+        link_mode = self.link_ok()
+        screen_mode = not link_mode
+        if screen_mode:
+            initial_pose = self.screen_state(max_age=0.8)
+            if initial_pose:
+                p_start = initial_pose.pitch
+                self.pitch_deg = initial_pose.pitch
+        if screen_mode and not self.screen_state(max_age=0.8):
+            self.log("SAFE STOP: no readable Minecraft F3 data. Press F3; no blind clicks were sent.")
+            return
+        if screen_mode and (self.ledge is None or self.outward is None):
+            self.init_bridge()
+        if screen_mode and (self.ledge is None or self.outward is None):
+            self.log("SAFE STOP: player position / bridge direction could not be read from F3.")
+            return
         self.mark("seg %s start" % kind)
-        vis = self.vision_on() or self.link_ok()
-        if self.link_ok():                                       # absolute pose correction: errors can never pile up
+        vis = self.vision_on() or link_mode
+        if link_mode:                                               # absolute pose correction: errors can never pile up
             a = self.link.angles()
             if a:
                 if self.yaw_ref is None: self.yaw_ref = a[0]
                 ey = self._wrap(self.yaw_ref - a[0]); ep = p_start - a[1]
                 dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0; dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
                 if dx0 or dy0: self.b.mouse_move(dx0, dy0)
+        elif screen_mode:
+            s = self.screen_state(max_age=0.8)
+            if s:
+                if self.yaw_ref is None: self.yaw_ref = s.yaw
+                ey = self._wrap(self.yaw_ref - s.yaw); ep = p_start - s.pitch
+                dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0
+                dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
+                if dx0 or dy0: self.move_counts(dx0, dy0)
         series = "flat" if kind in ("opener4", "opener5", "flat") else "speed"
-        pp_box = [pp]; use_faces = bool(cfg.get("face_pitch", True)) and self.link_ok() and self.outward is not None
-        if use_faces and kind not in ("opener4", "opener5"): self.refresh_ledge()
-        aim_on = bool(cfg.get("crosshair_aim", True)) and self.link_ok() and self.link.info() is not None and self.outward is not None
+        if kind not in ("opener4", "opener5") and self.outward is not None:
+            self.refresh_ledge()
+        pp_box = [pp]
+        # Without a mod, F3 telemetry is the only source of world state. Always
+        # target a known face and verify the exact block+side before every click.
+        use_faces = self.outward is not None and (screen_mode or bool(cfg.get("face_pitch", True)))
+        if link_mode: use_faces = use_faces and bool(cfg.get("face_pitch", True))
+        aim_on = (screen_mode and self.outward is not None) or (
+            bool(cfg.get("crosshair_aim", True)) and link_mode and self.link.info() is not None and self.outward is not None
+        )
+        screen_face_index = 0; screen_candidate_index = 0; screen_candidate_since = time.perf_counter()
+        current_screen_face = None
         srch = {"off": 0.0, "dir": -1.0, "t": 0.0, "found": False}
         gen = CPSGen(cfg["cps_min"], cfg["cps_max"], rng)
 
@@ -915,29 +1111,60 @@ class Engine(threading.Thread):
                 r = self.pitch_error(p_end)
                 if r and 1.5 <= abs(r[0]) <= 12.0:
                     trim += int(round(r[0] * cpd)); self.log("pitch fix: saw %.1f, wanted %.1f" % (r[1], p_end))
-            if use_faces and (k0 - 0.12 * dur) <= t <= k1:               # exact aim, recomputed every frame like the original mod
-                v = self.face_aim(series)
-                if v is not None:
-                    pp_box[0] = v[0]; yaw_t = v[1] if v[1] == v[1] else None
-                a = self.link.angles()
-                if yaw_t is not None and a and a[3] != yseq:             # steer the yaw onto the face centre (gain 0.4 per frame, max 3 deg)
-                    yseq = a[3]; e = self._wrap(yaw_t - a[0])
-                    if abs(e) <= 25.0: xtrim += int(round(max(-3.0, min(3.0, 0.4 * e)) * cpd))
+            if use_faces and (k0 - 0.12 * dur) <= t <= k1:
+                if link_mode:
+                    v = self.face_aim(series)
+                    if v is not None:
+                        pp_box[0] = v[0]; yaw_t = v[1] if v[1] == v[1] else None
+                    a = self.link.angles()
+                    if yaw_t is not None and a and a[3] != yseq:
+                        yseq = a[3]; e = self._wrap(yaw_t - a[0])
+                        if abs(e) <= 25.0:
+                            xtrim += int(round(max(-3.0, min(3.0, 0.4 * e)) * cpd))
+                else:
+                    s = self.screen_state(max_age=0.28)
+                    v = self.screen_face_aim(series, screen_face_index, screen_candidate_index)
+                    if s and v is not None:
+                        pp_box[0], yaw_t, current_screen_face, candidate_count = v
+                        if s.sequence != yseq:
+                            yseq = s.sequence
+                            ey = self._wrap(yaw_t - s.yaw)
+                            ep = pp_box[0] - s.pitch
+                            if abs(ey) <= 35.0:
+                                xtrim += int(round(max(-5.0, min(5.0, 0.55 * ey)) * cpd))
+                            if abs(ep) <= 25.0:
+                                trim += int(round(max(-3.5, min(3.5, 0.40 * ep)) * cpd))
+                        if screen_validate_face(s, current_screen_face):
+                            screen_candidate_index = 0
+                            screen_candidate_since = now
+                        elif now - screen_candidate_since >= 0.28 and screen_candidate_index + 1 < candidate_count:
+                            screen_candidate_index += 1
+                            screen_candidate_since = now
+                    else:
+                        current_screen_face = None
             elif xtrim:
-                xtrim = int(xtrim * 0.92)                                  # window over: fade the yaw correction out
-            if aim_on and k0 <= t <= k1 and not srch["found"]:           # search the pitch until the crosshair is on a valid face
+                xtrim = int(xtrim * 0.92)
+            if aim_on and not screen_mode and k0 <= t <= k1 and not srch["found"]:
                 if self.crosshair_ok(): srch["found"] = True
                 elif now - srch["t"] >= 0.015:
                     srch["t"] = now; step = 2.5 * srch["dir"]
                     if abs(srch["off"] + step) > 14.0: srch["dir"] = -srch["dir"]; step = 2.5 * srch["dir"]
                     srch["off"] += step; trim += int(round(step * cpd))
-            if aim_on and t > k1 and srch["off"]:                           # window over: give the search offset back
+            if aim_on and not screen_mode and t > k1 and srch["off"]:
                 trim -= int(round(srch["off"] * cpd)); srch["off"] = 0.0
-            if "jump" and now >= jump_off: self.press("jump", False)
+            if jump and now >= jump_off: self.press("jump", False)
             self.travel_keys(yaw_at(max(0.0, t - lag)))
             if self.rmb and now >= up_at: self.b.mouse_button(False); self.rmb = False
-            if (not self.rmb) and k0 <= t <= k1 and now >= nxt and (not aim_on or self.crosshair_ok()):
+            crosshair_valid = (not aim_on) or (self.crosshair_ok() if link_mode else (
+                current_screen_face is not None and self.screen_crosshair_ok(current_screen_face)
+            ))
+            if (not self.rmb) and k0 <= t <= k1 and now >= nxt and crosshair_valid:
                 self.b.mouse_button(True); self.rmb = True; up_at = now + rng.uniform(.006, .013); self.mark("click")
+                if screen_mode:
+                    screen_face_index += 1
+                    screen_candidate_index = 0
+                    screen_candidate_since = now
+                    current_screen_face = None
                 nxt = max(nxt + gen.next_interval(), now + 1.0 / gen.hi); clicks += 1      # never faster than cps_max
                 if first_click is None: first_click = now
                 last_click = now
@@ -951,7 +1178,11 @@ class Engine(threading.Thread):
         self.mark("seg %s end clicks=%d" % (kind, clicks))
         if self.rmb: self.b.mouse_button(False); self.rmb = False
         self.press("jump", False); self.travel_keys(0.0)
-        self.pitch_deg = p_end
+        if screen_mode:
+            final_pose = self.screen_state(max_age=0.7)
+            self.pitch_deg = final_pose.pitch if final_pose else p_end
+        else:
+            self.pitch_deg = p_end
         self.total_segments += 1
         if clicks > 1 and last_click > first_click:
             self.last_cps = (clicks - 1) / (last_click - first_click)
@@ -961,9 +1192,18 @@ class Engine(threading.Thread):
     def session(self):
         cfg = self.cfg; self.log("hold detected - running"); n = 0
         try:
-            self.yaw_ref = None; self.init_bridge(); self.rec_start()
+            if not self.link_ok() and not self.screen_state(max_age=0.9):
+                self.log("SAFE STOP: press F3 and keep XYZ / Facing / Looking at visible. No automation started.")
+                return
+            self.yaw_ref = None; self.init_bridge()
+            if self.ledge is None or self.outward is None:
+                self.log("SAFE STOP: unable to determine the starting ledge and bridge direction.")
+                return
+            if cfg.get("copy_mod") and self.profile and not self.link_ok():
+                self.log("Recorded-mod replay needs StbLink; standalone F3 face-aim mode will be used.")
+            self.rec_start()
             start_fp = self.rng.uniform(20, 34); self.zero_pitch(start_fp)
-            if self.link_ok() and self.cfg.get("align_yaw", True): self.align_yaw()
+            if self.cfg.get("align_yaw", True): self.align_yaw()
             if self.vision_on():
                 self._prev_view = None; self._frozen = 0
                 r = self.pitch_error(start_fp)
@@ -999,8 +1239,13 @@ class Engine(threading.Thread):
         if self.cfg.get("use_link", True) and self.link.angles() is not None:
             self.log("Link calibrate: switching to the game in 2 s ..."); self.b.focus_game(); self.sleep(2.0)
             if self.link_calibrate(): return
-        self.log("Auto-calibrate: switching to the game in 3 s. Stand still, look LEVEL at the horizon, scene with objects.")
-        self.b.focus_game(); self.sleep(3.0)
+        self.b.focus_game()
+        s = self.screen_state(max_age=1.0)
+        if s:
+            self.log("F3 auto-calibrate: measuring real yaw from the visible debug overlay.")
+            if self.screen_calibrate(): return
+        self.log("Auto-calibrate: F3 data unavailable; using horizon calibration. Stand still and look level.")
+        self.sleep(3.0)
         f = self.cfg["sens"] * 0.6 + 0.2; base = 1.0 / (f ** 3 * 8 * 0.15)
         sent = 0
         try:
@@ -1030,7 +1275,13 @@ class Engine(threading.Thread):
                 while self.phys("key_direction") and not self.quit: time.sleep(0.02)
             st_link = self.link.angles() is not None
             if st_link != self._link_state:
-                self._link_state = st_link; self.log("GAME LINK: " + ("connected - exact camera angles from the mod" if st_link else "not connected (using screen assist)"))
+                self._link_state = st_link
+                if st_link:
+                    self.log("GAME LINK: connected - exact in-game telemetry from StbLink")
+                elif self.screen_state(max_age=0.8):
+                    self.log("GAME LINK: standalone F3 telemetry active - target-face checks enabled (no mod)")
+                else:
+                    self.log("GAME LINK: waiting for F3 debug text; standalone automation is locked")
             if self.rec_toggle: self.rec_toggle = False; self.mod_rec_toggle()
             if self.focus_request: self.focus_request = False; self.b.refresh(); self.b.focus_game()
             if self.test_request: self.test_request = False; self.test_turn()
@@ -1039,7 +1290,8 @@ class Engine(threading.Thread):
                 self.session()
                 while self.phys("key_main") and not self.quit: time.sleep(0.02)
             time.sleep(0.004)
-
+        if self.screen_reader is not None:
+            self.screen_reader.stop()
 
 # ---------------------------------------------------------------- GUI
 def load_cfg():
@@ -1073,6 +1325,8 @@ def main():
 
     tk.Label(root, text="SPEED TELLY  BRIDGE", bg=BG, fg=FG, font=("Segoe UI", 20, "bold")).pack(pady=(10, 0))
     tk.Label(root, text="Windows Controller (external)", bg=BG, fg=ACC).pack()
+    tk.Label(root, text="NO-MOD AIM: Keep Minecraft F3 visible (XYZ + Facing + Looking at). Auto-calibrate before use.",
+             bg=BG, fg="#ffcf70", wraplength=600, justify="center").pack(padx=14, pady=(5, 2))
     status = tk.Label(root, text="", bg=PANEL, fg=OK, font=("Segoe UI", 11, "bold"), anchor="w", padx=10, pady=8)
     status.pack(fill="x", padx=12, pady=8)
 
@@ -1113,7 +1367,7 @@ def main():
     row(lf, "Hold = start (4BF opener)", "key_main", keys); row(lf, "Hold at start = 5BF opener / V = speed-4", "key_gain", keys)
     row(lf, "Hold = flats", "key_flats", keys); row(lf, "Toggle turn direction", "key_direction", keys); row(lf, "Panic (release everything)", "key_panic", keys)
     vis_var = tk.BooleanVar(value=bool(cfg.get("vision", True)))
-    ttk.Checkbutton(root, text="Screen assist (pitch fix from the horizon + stop when the screen freezes)", variable=vis_var,
+    ttk.Checkbutton(root, text="Extra visual pitch assist (F3 face aiming runs separately)", variable=vis_var,
                     command=lambda: (cfg.__setitem__("vision", vis_var.get()), save_cfg(cfg))).pack(anchor="w", padx=14)
     lf = ttk.LabelFrame(root, text="Clicks"); lf.pack(fill="x", padx=12, pady=6)
     row(lf, "CPS min", "cps_min", kind=float); row(lf, "CPS max", "cps_max", kind=float)
