@@ -2,7 +2,7 @@
 Same mouse maths as the real game: degrees = counts * (sens*0.6+0.2)^3 * 8 * 0.15, pitch clamped to +-90.
 Renders a horizon scene (sky / ground / pillars) so screen-based calibration has something to look at.
 Writes the true yaw/pitch to fake_state.json every frame."""
-import json, math, os, sys, time
+import json, math, os, socket, sys, time
 import numpy as np, pygame
 
 SENS = float(os.environ.get("FAKE_SENS", "0.32"))
@@ -28,6 +28,7 @@ u = np.arange(W) - W / 2 + 0.5
 rows = (np.arange(H) + 0.5)[:, None]
 clock = pygame.time.Clock()
 state_path = os.environ.get("FAKE_STATE", "fake_state.json")
+usock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); seq = 0
 print("fake game up, sens", SENS, "dpc", DPC, flush=True)
 
 def render():
@@ -63,4 +64,8 @@ while running:
         with open(state_path, "w") as f: json.dump({"yaw": yaw, "pitch": pitch, "t": time.time(), "focused": bool(pygame.key.get_focused())}, f)
     except OSError:
         pass                                           # reader had the file open this frame; next frame wins
+    if os.environ.get("FAKE_LINK", "1") == "1":
+        seq += 1
+        try: usock.sendto(f"STB1 {yaw:.4f} {pitch:.4f} 0 {seq}".encode(), ("127.0.0.1", 25577))
+        except OSError: pass
     clock.tick(60)

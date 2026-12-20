@@ -74,7 +74,7 @@ try:
         if b.refresh(): break
         time.sleep(0.5)
     check("window_found", b.hwnd, b.title)
-    cfg = dict(stb.DEFAULTS); cfg["sens"] = 0.5                  # deliberately wrong: the fake game uses 0.32
+    cfg = dict(stb.DEFAULTS); cfg["sens"] = 0.5; cfg["use_link"] = False   # phase A: screen assist only. Wrong sensitivity on purpose (game uses 0.32)
     eng = stb.Engine(b, cfg, log)
     b.linear_mouse(True); prepare(); time.sleep(1.0)
     res["notes"].append(f"foreground after focus_game: {b.game_foreground()}; game focused (SDL): {truth().get('focused')}")
@@ -109,6 +109,25 @@ try:
         t = truth(); dy = (t["yaw"] - yaw_ref + 180) % 360 - 180
         check(f"segment{i}", 12 <= t["pitch"] <= 42 and abs(dy) < 8, f"pitch {t['pitch']:.1f} (expect 20-34), yaw drift {dy:.1f}")
     shot("4_after_segments")
+
+    # ---------------- phase B: direct link (UDP angles from the game), wrong scale again
+    cfg["use_link"] = True; cfg["mouse_scale"] = 1.0; cfg["calibrated"] = False; eng.pitch_deg = 25.0
+    prepare(); linked = False
+    for _ in range(40):
+        if eng.link.angles() is not None: linked = True; break
+        time.sleep(0.1)
+    check("B_link_connected", linked, "UDP angles received from the stand-in game" if linked else "no UDP packets")
+    if linked:
+        prepare(); ok = eng.link_calibrate()
+        check("B_link_scale", ok and abs(cfg["mouse_scale"] - exp) / exp < 0.02, f"mouse_scale {cfg['mouse_scale']} expected {exp:.3f}")
+        prepare(); eng.zero_pitch(33); time.sleep(0.5)
+        check("B_link_pitch", abs(truth()["pitch"] - 33) < 1.0, f"real pitch {truth()['pitch']:.2f} (wanted 33)")
+        yaw_ref2 = truth()["yaw"]; eng.yaw_ref = None
+        for i in range(4):
+            eng.segment("opener4" if i == 0 else "speed", jump=False); time.sleep(0.3)
+            t = truth(); dy = (t["yaw"] - yaw_ref2 + 180) % 360 - 180
+            check(f"B_segment{i}", 15 <= t["pitch"] <= 38 and abs(dy) < 3, f"pitch {t['pitch']:.1f}, yaw drift {dy:.2f}")
+        shot("5_link_phase_end")
 except Exception:
     log(traceback.format_exc()); res["notes"].append("exception: " + traceback.format_exc()[-600:])
 finally:
