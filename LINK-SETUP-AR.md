@@ -1,0 +1,27 @@
+# الربط المباشر مع Lunar Client 1.8.9 (بدون معايرة، بدون تخمين)
+
+مود صغير (StbLink) يشتغل داخل Lunar عبر لودر Weave، ويرسل زاوية الكاميرا الحقيقية (yaw وpitch) للتطبيق كل فريم عبر UDP محلي (127.0.0.1:25577).
+التطبيق يقرأها ويصحح نفسه: معايرة دقيقة في ثانية، بيتش مضبوط، وبدون انحراف.
+
+## الملفات (3 ملفات)
+حمّلها من هنا:
+
+- https://github.com/AYOUBGTAV1679/Speed-telly/raw/link-build/out/weave-loader-1.4.1-all.jar
+- https://github.com/AYOUBGTAV1679/Speed-telly/raw/link-build/out/weave-v1_8-1.4.1.jar
+- https://github.com/AYOUBGTAV1679/Speed-telly/raw/link-build/out/StbLink-1.0.jar
+
+## التركيب
+1. أنشئ المجلد `C:\Users\<اسمك>\.weave\mods` وحط فيه الملفين: `weave-v1_8-1.4.1.jar` و`StbLink-1.0.jar`.
+2. حط `weave-loader-1.4.1-all.jar` في أي مكان ثابت، مثلاً `C:\weave\`.
+3. في Lunar Client: Settings → Game Settings → JVM Arguments، وأضف:
+   `-javaagent:C:\weave\weave-loader-1.4.1-all.jar`
+4. شغّل Lunar 1.8.9 وادخل عالمك الخاص.
+5. شغّل SpeedTellyBridge.exe: يظهر في السجل `GAME LINK: connected`.
+6. اضغط **Auto-calibrate** (يستعمل الربط المباشر تلقائياً)، ثم ARMED.
+
+لو ما ظهر `connected`: تأكد من المسارات، وأن Lunar على 1.8.9، وأن ملف weave-v1_8 موجود في مجلد mods.
+لو الربط غير شغّال، التطبيق يرجع تلقائياً لطريقة قراءة الشاشة.
+
+## ملاحظات
+- Weave لودر طرف ثالث مفتوح المصدر (https://github.com/Weave-MC/Weave-Loader) وغير تابع لـLunar. استعمله على مسؤوليتك، وفي عالمك الخاص فقط. بعض السيرفرات تمنع المودات أو الماكروهات.
+- المود يقرأ زاوية الكاميرا فقط ولا يغيّر شيئاً في اللعبة.

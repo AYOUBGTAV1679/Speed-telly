@@ -3,3 +3,4 @@ build/
 dist/
 *.spec
 speed_telly_bridge.json
+__pycache__/

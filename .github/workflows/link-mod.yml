@@ -1,0 +1,50 @@
+name: Build StbLink (Weave mod for Lunar 1.8.9)
+on:
+  push:
+    branches: [link-mod]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            8
+            17
+      - name: Build Weave loader + StbLink
+        run: |
+          set -o pipefail
+          git clone --recursive --depth 1 https://github.com/Weave-MC/Weave-Loader wl
+          rm -rf wl/mod-testing/src
+          cp -r link-mod/src wl/mod-testing/src
+          cp link-mod/build.gradle.kts wl/mod-testing/build.gradle.kts
+          python3 - <<'PY'
+          p = "wl/settings.gradle.kts"; s = open(p).read()
+          old = 'includeBuild("api") {\n    setDependencySubstitution("net.weavemc.api:api")\n}'
+          new = 'includeBuild("api") {\n    dependencySubstitution {\n        substitute(module("net.weavemc.api:api")).using(project(":"))\n        substitute(module("net.weavemc.api:v1_8")).using(project(":v1_8"))\n    }\n}'
+          assert old in s, "settings pattern not found"
+          open(p, "w").write(s.replace(old, new))
+          PY
+          cd wl && chmod +x gradlew
+          ./gradlew build --no-daemon --stacktrace 2>&1 | tee ../build.log
+      - name: Publish jars and log to branch link-build
+        if: always()
+        run: |
+          mkdir -p dist
+          cp wl/loader/build/libs/*-all.jar dist/ 2>/dev/null || true
+          cp wl/mod-testing/build/libs/mod-testing-1.0.jar dist/StbLink-1.0.jar 2>/dev/null || true
+          find wl/api -path '*v1_8/build/libs/*.jar' -exec cp {} dist/ \; 2>/dev/null || true
+          tail -n 60 build.log > dist/build-tail.log 2>/dev/null || true
+          grep -n -E 'What went wrong|Execution failed|Could not|Caused by: [a-z.]*(Exception|Error)|^e: |error:' -A 8 build.log | head -90 > dist/errors.txt 2>/dev/null || true
+          ls -la dist > dist/FILES.txt
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git checkout --orphan link-build
+          git rm -rf . -q || true
+          mkdir -p out; cp -r dist/. out/
+          git add out; git commit -q -m "StbLink build"
+          git push -q -f origin link-build
