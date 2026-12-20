@@ -1,7 +1,7 @@
 # SpeedTellyBridge - input recorder/replayer for Windows
 import ctypes
 from ctypes import wintypes
-import json, os, threading, time, zlib
+import json, os, threading, time, zlib, socket
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, filedialog
@@ -108,21 +108,43 @@ class Controller:
             if self.recording:
                 self.events.append([round((time.perf_counter()-self.started)*1000,2),kind,*values])
 
+    def send_mod_command(self, command):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(0.35)
+                if command == "START":
+                    payload=("START\\n"+str(self.profile.resolve())).encode("utf-8")
+                else:
+                    payload=b"STOP"
+                sock.sendto(payload, ("127.0.0.1", 47621))
+                reply, _ = sock.recvfrom(512)
+                return reply.decode("utf-8", errors="replace")
+        except socket.timeout:
+            return "NO_MOD"
+        except OSError as exc:
+            return "ERROR:"+str(exc)
+
     def start_play(self):
         with self.lock:
             if self.playing or self.recording: return
             if not self.profile.exists():
-                self.say("لا يوجد تسجيل. استورد ملف STBR الذي حفظه المود أولاً.")
+                self.say("لا يوجد تسجيل. استورد ملف STBR أولاً.")
                 return
-            try: data=json.loads(zlib.decompress(self.profile.read_bytes()))
-            except Exception as e:
-                self.say("ملف التسجيل تالف: "+str(e)); return
-            events=data.get("events",[])
-            if not events:
-                self.say("التسجيل فارغ."); return
-            self.playing=True; self.stop_play.clear()
-        threading.Thread(target=self.play,args=(events,),daemon=True).start()
-        self.say("تشغيل التسجيل… اترك B لإيقافه فوراً")
+            self.playing=True
+        reply=self.send_mod_command("START")
+        if reply.startswith("OK"):
+            self.say("بدأت إعادة الحركة داخل Minecraft عبر المود. اترك B للإيقاف.")
+        else:
+            with self.lock: self.playing=False
+            if reply == "NO_MOD":
+                self.say("المود غير متصل. شغّل Minecraft بملف Forge 1.8.9 أولاً.")
+            else:
+                self.say("تعذر بدء التشغيل داخل اللعبة: "+reply)
+
+    def stop_mod_playback(self):
+        reply=self.send_mod_command("STOP")
+        with self.lock: self.playing=False
+        self.say("تم إرسال أمر إيقاف الحركة داخل Minecraft.")
 
     def play(self,events):
         held_keys=set(); held_mouse=set()
@@ -176,7 +198,7 @@ class Controller:
                         self.start_play()
                     elif up:
                         self.hotkey_down.discard(k.vkCode)
-                        if k.vkCode==0x42: self.stop_play.set()
+                        if k.vkCode==0x42: self.stop_mod_playback()
                     return 1
                 if (down or up) and k.vkCode != 0x52: self.add("k",int(k.vkCode),down)
         return CallNextHookEx(None,nCode,wParam,lParam)
