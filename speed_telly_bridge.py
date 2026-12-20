@@ -1324,6 +1324,8 @@ def main():
 
     tk.Label(root, text="SPEED TELLY  BRIDGE", bg=BG, fg=FG, font=("Segoe UI", 20, "bold")).pack(pady=(10, 0))
     tk.Label(root, text="Windows Controller (external)", bg=BG, fg=ACC).pack()
+    tk.Label(root, text="NO-MOD AIM: Keep Minecraft F3 visible (XYZ + Facing + Looking at). Auto-calibrate before use.",
+             bg=BG, fg="#ffcf70", wraplength=600, justify="center").pack(padx=14, pady=(5, 2))
     status = tk.Label(root, text="", bg=PANEL, fg=OK, font=("Segoe UI", 11, "bold"), anchor="w", padx=10, pady=8)
     status.pack(fill="x", padx=12, pady=8)
 
@@ -1364,7 +1366,7 @@ def main():
     row(lf, "Hold = start (4BF opener)", "key_main", keys); row(lf, "Hold at start = 5BF opener / V = speed-4", "key_gain", keys)
     row(lf, "Hold = flats", "key_flats", keys); row(lf, "Toggle turn direction", "key_direction", keys); row(lf, "Panic (release everything)", "key_panic", keys)
     vis_var = tk.BooleanVar(value=bool(cfg.get("vision", True)))
-    ttk.Checkbutton(root, text="Screen assist (pitch fix from the horizon + stop when the screen freezes)", variable=vis_var,
+    ttk.Checkbutton(root, text="Extra visual pitch assist (F3 face aiming runs separately)", variable=vis_var,
                     command=lambda: (cfg.__setitem__("vision", vis_var.get()), save_cfg(cfg))).pack(anchor="w", padx=14)
     lf = ttk.LabelFrame(root, text="Clicks"); lf.pack(fill="x", padx=12, pady=6)
     row(lf, "CPS min", "cps_min", kind=float); row(lf, "CPS max", "cps_max", kind=float)
