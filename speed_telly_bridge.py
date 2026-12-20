@@ -1,7 +1,7 @@
 # SpeedTellyBridge - input recorder/replayer for Windows
 import ctypes
 from ctypes import wintypes
-import json, os, threading, time, zlib, socket
+import json, os, threading, time, zlib, socket, queue
 from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, filedialog
@@ -74,6 +74,9 @@ class Controller:
         self.held=set()
         self.hotkey_down=set()
         self.hooks=[]
+        self.command_queue=queue.Queue()
+        self.command_worker=threading.Thread(target=self.command_loop,daemon=True)
+        self.command_worker.start()
         self.kb_cb=None
         self.ms_cb=None
         self.ui.after(120,self.refresh)
@@ -108,6 +111,22 @@ class Controller:
             if self.recording:
                 self.events.append([round((time.perf_counter()-self.started)*1000,2),kind,*values])
 
+    def command_loop(self):
+        while True:
+            command = self.command_queue.get()
+            try:
+                reply = self.send_mod_command(command)
+                if command == "START":
+                    if reply.startswith("OK"):
+                        self.say("بدأت إعادة الحركة داخل Minecraft. اترك B للإيقاف.")
+                    else:
+                        with self.lock: self.playing = False
+                        self.say("المود غير متصل أو الملف غير صالح: " + reply)
+                elif command == "STOP":
+                    self.say("تم إيقاف الحركة داخل Minecraft.")
+            finally:
+                self.command_queue.task_done()
+
     def send_mod_command(self, command):
         try:
             with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
@@ -131,20 +150,12 @@ class Controller:
                 self.say("لا يوجد تسجيل. استورد ملف STBR أولاً.")
                 return
             self.playing=True
-        reply=self.send_mod_command("START")
-        if reply.startswith("OK"):
-            self.say("بدأت إعادة الحركة داخل Minecraft عبر المود. اترك B للإيقاف.")
-        else:
-            with self.lock: self.playing=False
-            if reply == "NO_MOD":
-                self.say("المود غير متصل. شغّل Minecraft بملف Forge 1.8.9 أولاً.")
-            else:
-                self.say("تعذر بدء التشغيل داخل اللعبة: "+reply)
+        self.command_queue.put("START")
+        self.say("جارٍ الاتصال بالمود…")
 
     def stop_mod_playback(self):
-        reply=self.send_mod_command("STOP")
         with self.lock: self.playing=False
-        self.say("تم إرسال أمر إيقاف الحركة داخل Minecraft.")
+        self.command_queue.put("STOP")
 
     def play(self,events):
         held_keys=set(); held_mouse=set()
@@ -195,10 +206,10 @@ class Controller:
                 if k.vkCode == 0x42:
                     if down and k.vkCode not in self.hotkey_down:
                         self.hotkey_down.add(k.vkCode)
-                        self.start_play()
-                    elif up:
+                        threading.Thread(target=self.start_play,daemon=True).start()
+                    elif up and k.vkCode in self.hotkey_down:
                         self.hotkey_down.discard(k.vkCode)
-                        if k.vkCode==0x42: self.stop_mod_playback()
+                        self.stop_mod_playback()
                     return 1
                 if (down or up) and k.vkCode != 0x52: self.add("k",int(k.vkCode),down)
         return CallNextHookEx(None,nCode,wParam,lParam)
@@ -226,11 +237,9 @@ class Controller:
 
     def hook_thread(self):
         self.kb_cb=ctypes.WINFUNCTYPE(ctypes.c_ssize_t,ctypes.c_int,wintypes.WPARAM,wintypes.LPARAM)(self.keyboard_hook)
-        self.ms_cb=ctypes.WINFUNCTYPE(ctypes.c_ssize_t,ctypes.c_int,wintypes.WPARAM,wintypes.LPARAM)(self.mouse_hook)
         module=GetModuleHandleW(None)
         self.hooks=[
-            SetWindowsHookExW(WH_KEYBOARD_LL,ctypes.cast(self.kb_cb,ctypes.c_void_p),module,0),
-            SetWindowsHookExW(WH_MOUSE_LL,ctypes.cast(self.ms_cb,ctypes.c_void_p),module,0)
+            SetWindowsHookExW(WH_KEYBOARD_LL,ctypes.cast(self.kb_cb,ctypes.c_void_p),module,0)
         ]
         if not all(self.hooks):
             err=ctypes.get_last_error()
@@ -247,9 +256,11 @@ class Controller:
         try:
             data=json.loads(zlib.decompress(Path(path).read_bytes()))
             if data.get("format") != 1 or not isinstance(data.get("events"),list):
-                raise ValueError("Unsupported STBR format")
-            self.profile=Path(path)
-            self.say("Imported %d events: %s" % (len(data["events"]), self.profile.name))
+                raise ValueError("الملف ليس تسجيل STBR صالحاً (format/events غير موجودة).")
+            if not data["events"]:
+                raise ValueError("ملف التسجيل فارغ ولا يحتوي على أحداث.")
+            self.profile=Path(path).resolve()
+            self.say("تم استيراد %d حدث: %s" % (len(data["events"]), self.profile.name))
         except Exception as exc:
             messagebox.showerror("SpeedTellyBridge","Could not open STBR: "+str(exc))
 
@@ -261,6 +272,8 @@ class Controller:
 
     def close(self):
         self.stop_play.set()
+        try: self.command_queue.put_nowait("STOP")
+        except Exception: pass
         with self.lock:
             if self.recording:
                 self.recording=False
