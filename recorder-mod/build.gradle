@@ -1,0 +1,16 @@
+buildscript {
+    repositories { mavenCentral(); maven { url = "https://maven.minecraftforge.net/" } }
+    dependencies { classpath 'net.minecraftforge.gradle:ForgeGradle:2.1-SNAPSHOT' }
+}
+apply plugin: 'net.minecraftforge.gradle.forge'
+version = "0.1.0"
+group = "dev.speedtelly.recorder"
+archivesBaseName = "SpeedTellyRecorder-1.8.9"
+sourceCompatibility = targetCompatibility = JavaVersion.VERSION_1_8
+minecraft { version = "1.8.9-11.15.1.2318-1.8.9"; runDir = "run"; mappings = "stable_20" }
+repositories { mavenCentral() }
+tasks.withType(JavaCompile) { options.encoding = 'UTF-8' }
+jar {
+    archiveName = "SpeedTellyRecorder-1.8.9-0.1.0.jar"
+    manifest { attributes('Implementation-Title': 'SpeedTelly Recorder', 'Implementation-Version': project.version) }
+}
