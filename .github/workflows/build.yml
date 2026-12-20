@@ -16,11 +16,23 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build
+      - name: Install Tesseract OCR runtime
+        shell: pwsh
+        run: |
+          choco install tesseract --yes --no-progress
+          $source = "C:\Program Files\Tesseract-OCR"
+          if (!(Test-Path "$source\tesseract.exe")) { throw "Tesseract installation was not found" }
+          New-Item -ItemType Directory -Force -Path "vendor\tesseract" | Out-Null
+          Copy-Item "$source\*" "vendor\tesseract" -Recurse -Force
+          if (!(Test-Path "vendor\tesseract\tessdata\eng.traineddata")) { throw "English tessdata missing" }
+      - name: Test source and OCR runtime
         run: |
           python -m pip install -r requirements.txt pyinstaller
-          python -c "import mss, numpy; print('deps ok', numpy.__version__)"
-          python -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --hidden-import mss --hidden-import numpy --collect-submodules mss speed_telly_bridge.py
+          python -c "import mss, numpy, pytesseract, PIL; print('deps ok', numpy.__version__)"
+          python tools/test_screen_aim.py
+      - name: Build
+        run: |
+          python -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --hidden-import mss --hidden-import numpy --hidden-import pytesseract --collect-submodules mss --collect-all PIL --add-data "vendor/tesseract;vendor/tesseract" speed_telly_bridge.py
       - uses: actions/upload-artifact@v4
         with:
           name: SpeedTellyBridge-exe
@@ -33,5 +45,5 @@ jobs:
           mkdir rel
           cp dist/SpeedTellyBridge.exe rel/
           cp install-weave.bat rel/
-          gh release view latest >/dev/null 2>&1 || gh release create latest --target main --title "Latest build" --notes "SpeedTellyBridge.exe + Weave loader + Weave API + StbLink mod. Setup: LINK-SETUP-AR.md"
+          gh release view latest >/dev/null 2>&1 || gh release create latest --target main --title "Latest build" --notes "SpeedTellyBridge.exe with standalone F3 screen aiming. Optional Weave link setup: LINK-SETUP-AR.md"
           gh release upload latest rel/* --clobber
