@@ -41,6 +41,7 @@ DEFAULTS = {
     # mouse
     "sens": 0.5,          # vanilla options.txt mouseSensitivity (0.5 = 100%)
     "mouse_scale": 1.0,   # fine tune with the "Test 180" button
+    "align_yaw": True,      # face the bridge axis exactly at the start of a sequence
     "face_pitch": True,     # exact per-face pitch from the mod (raycast), like BridgeAim in the original mod
     "crosshair_aim": True,  # with the link: search the pitch and click only while the crosshair is on a valid face
     "use_link": True,     # direct link to the game via the StbLink Weave mod (exact angles); falls back to screen assist
@@ -234,13 +235,17 @@ class LinkReader(threading.Thread):
             try:
                 data, _ = self.sock.recvfrom(256)
                 p = data.decode("ascii", "ignore").split()
-                if len(p) >= 5 and p[0] in ("STB1", "STB2", "STB3"):
+                if len(p) >= 5 and p[0] in ("STB1", "STB2", "STB3", "STB4"):
                     ex = None
-                    if p[0] in ("STB2", "STB3") and len(p) >= 14:
+                    if p[0] in ("STB2", "STB3", "STB4") and len(p) >= 14:
                         ex = {"pos": (float(p[5]), float(p[6]), float(p[7])), "ground": int(p[8]), "hit": int(p[9]),
                               "block": (int(p[10]), int(p[11]), int(p[12])), "side": int(p[13])}
-                        if p[0] == "STB3" and len(p) >= 37:
-                            f = [(float(p[17 + 2 * i]), int(p[18 + 2 * i])) for i in range(10)]
+                        f = None
+                        if p[0] == "STB4" and len(p) >= 47:
+                            f = [(float(p[17 + 3 * i]), float(p[18 + 3 * i]), int(p[19 + 3 * i])) for i in range(10)]
+                        elif p[0] == "STB3" and len(p) >= 37:
+                            f = [(float(p[17 + 2 * i]), float("nan"), int(p[18 + 2 * i])) for i in range(10)]
+                        if f:
                             ex["ledge"] = (int(p[14]), int(p[15]), int(p[16])); ex["faces"] = {"speed": f[:5], "flat": f[5:]}
                     with self.lock: self.last = (float(p[1]), float(p[2]), int(p[3]), int(p[4]), time.perf_counter(), ex)
             except Exception:
@@ -413,7 +418,7 @@ class Engine(threading.Thread):
         self.total_segments = 0; self.last_cps = 0.0
         self._prev_view = None; self._frozen = 0
         self.link = LinkReader(int(cfg.get("link_port", 25577))); self.link.start()
-        self.yaw_ref = None; self._link_state = None; self.ledge = None; self.outward = None
+        self.yaw_ref = None; self._link_state = None; self.ledge = None; self.outward = None; self.start_y = None
 
     # --- helpers
     def cpd(self):
@@ -468,7 +473,7 @@ class Engine(threading.Thread):
         q = int(round(((a[0] % 360.0) / 90.0))) % 4
         self.outward = (3, 4, 2, 5)[q]                          # yaw 0 = south, 90 = west, 180 = north, 270 = east
         x, y, z = inf["pos"]
-        self.ledge = (int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z)))
+        self.ledge = (int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z))); self.start_y = y
         self.bridge_set()
 
     def bridge_set(self, ledge=None):
@@ -483,14 +488,72 @@ class Engine(threading.Thread):
         if not inf or self.outward is None: return
         x, y, z = inf["pos"]; self.bridge_set((int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z))))
 
-    def face_pitch(self, series):
-        """Exact pitch (from the mod's raycast) for the first face of this series that is not built yet, or None."""
+    def face_aim(self, series):
+        """(pitch, yaw) from the mod's raycast for the first face of this series that is not built yet, or None. yaw may be NaN."""
         inf = self.link.info()
         if not inf or "faces" not in inf or inf.get("ledge") != self.ledge: return None
-        for pitch, placed in inf["faces"][series]:
+        for pitch, yaw, placed in inf["faces"][series]:
             if placed: continue
-            return pitch if (pitch == pitch and 35.0 <= pitch <= 89.0) else None
+            return (pitch, yaw) if (pitch == pitch and 35.0 <= pitch <= 89.0) else None
         return None
+
+    def face_pitch(self, series):
+        r = self.face_aim(series); return r[0] if r else None
+
+    def align_yaw(self):
+        """Face the bridge axis exactly at the start (like the original mod anchoring to the launch line)."""
+        if self.outward is None: return
+        axis = {3: 0.0, 4: 90.0, 2: 180.0, 5: 270.0}[self.outward]
+        for _ in range(8):
+            a = self.link.angles()
+            if not a: return
+            err = self._wrap(axis - a[0])
+            if abs(err) < 0.25: break
+            seq = a[3]; self.move_counts(int(round(err * self.cpd())), 0); self.link.wait_new(seq, 0.3); self.sleep(0.04)
+        a = self.link.angles()
+        if a: self.yaw_ref = a[0]
+
+    # --- run recorder: one CSV per sequence in %USERPROFILE%\stb_logs (send it to whoever is debugging)
+    def rec_start(self):
+        try:
+            d = os.path.join(os.path.expanduser("~"), "stb_logs"); os.makedirs(d, exist_ok=True)
+            self.rec_path = os.path.join(d, time.strftime("run_%Y%m%d_%H%M%S.csv"))
+            self.rec_f = open(self.rec_path, "w", buffering=1); self.rec_lock = threading.Lock(); self.rec_t0 = time.perf_counter(); self.rec_on = True
+            self.rec_f.write("t,yaw,pitch,x,y,z,ground,hit,side,bx,by,bz,ledge,event\n")
+            threading.Thread(target=self._rec_loop, daemon=True).start()
+        except Exception:
+            self.rec_on = False
+
+    def _rec_row(self, ev=""):
+        a = self.link.angles(); inf = self.link.info()
+        if not a: row = "%.3f,,,,,,,,,,,,,%s\n" % (time.perf_counter() - self.rec_t0, ev)
+        else:
+            x, y, z = inf["pos"] if inf else (0, 0, 0)
+            blk = inf["block"] if inf else (0, 0, 0)
+            row = "%.3f,%.2f,%.2f,%.3f,%.3f,%.3f,%d,%d,%d,%d,%d,%d,%s,%s\n" % (
+                time.perf_counter() - self.rec_t0, a[0], a[1], x, y, z, inf["ground"] if inf else -1, inf["hit"] if inf else -1,
+                inf["side"] if inf else -1, blk[0], blk[1], blk[2], "%d:%d:%d" % self.ledge if self.ledge else "", ev)
+        with self.rec_lock:
+            try: self.rec_f.write(row)
+            except Exception: pass
+
+    def _rec_loop(self):
+        while getattr(self, "rec_on", False):
+            self._rec_row(); time.sleep(1 / 30)
+
+    def mark(self, ev):
+        if getattr(self, "rec_on", False): self._rec_row(ev)
+
+    def rec_stop(self):
+        if getattr(self, "rec_on", False):
+            self.rec_on = False; time.sleep(0.1)
+            try: self.rec_f.close()
+            except Exception: pass
+            self.log("run log saved: " + self.rec_path)
+
+    def fell(self):
+        inf = self.link.info()
+        return bool(inf) and self.start_y is not None and inf["pos"][1] < self.start_y - 4.0
 
     def crosshair_ok(self):
         """True when the crosshair is on a face the bridge can be extended from (same idea as the original mod's raycast check)."""
@@ -620,7 +683,8 @@ class Engine(threading.Thread):
         p_start, pp, p_end = self.pitch_deg, rng.uniform(*P["pp"]), rng.uniform(*P["fp"])
         lag = rng.uniform(.05, .10)
         b0, b1 = (x * dur for x in P["back"]); k0, k1 = (x * dur for x in P["place"]); f0, f1 = (x * dur for x in P["fwd"])
-        cpd = self.cpd(); sx = sy = 0; trim = 0; measured = False
+        cpd = self.cpd(); sx = sy = 0; trim = 0; xtrim = 0; measured = False; yaw_t = None; yseq = -1
+        self.mark("seg %s start" % kind)
         vis = self.vision_on() or self.link_ok()
         if self.link_ok():                                       # absolute pose correction: errors can never pile up
             a = self.link.angles()
@@ -653,7 +717,7 @@ class Engine(threading.Thread):
             now = time.perf_counter(); t = now - t0
             if t >= dur: break
             if not self.b.game_foreground(): break
-            dx = int(round(yaw_at(t) * cpd)) - sx; dy = int(round((pit_at(t) - p_start) * cpd)) + trim - sy
+            dx = int(round(yaw_at(t) * cpd)) + xtrim - sx; dy = int(round((pit_at(t) - p_start) * cpd)) + trim - sy
             if dx or dy: self.b.mouse_move(dx, dy); sx += dx; sy += dy
             if vis and not measured and t >= f1:
                 measured = True
@@ -661,8 +725,15 @@ class Engine(threading.Thread):
                 if r and 1.5 <= abs(r[0]) <= 12.0:
                     trim += int(round(r[0] * cpd)); self.log("pitch fix: saw %.1f, wanted %.1f" % (r[1], p_end))
             if use_faces and (k0 - 0.12 * dur) <= t <= k1:               # exact aim, recomputed every frame like the original mod
-                v = self.face_pitch(series)
-                if v is not None: pp_box[0] = v
+                v = self.face_aim(series)
+                if v is not None:
+                    pp_box[0] = v[0]; yaw_t = v[1] if v[1] == v[1] else None
+                a = self.link.angles()
+                if yaw_t is not None and a and a[3] != yseq:             # steer the yaw onto the face centre (gain 0.4 per frame, max 3 deg)
+                    yseq = a[3]; e = self._wrap(yaw_t - a[0])
+                    if abs(e) <= 25.0: xtrim += int(round(max(-3.0, min(3.0, 0.4 * e)) * cpd))
+            elif xtrim:
+                xtrim = int(xtrim * 0.92)                                  # window over: fade the yaw correction out
             if aim_on and k0 <= t <= k1 and not srch["found"]:           # search the pitch until the crosshair is on a valid face
                 if self.crosshair_ok(): srch["found"] = True
                 elif now - srch["t"] >= 0.015:
@@ -675,7 +746,7 @@ class Engine(threading.Thread):
             self.travel_keys(yaw_at(max(0.0, t - lag)))
             if self.rmb and now >= up_at: self.b.mouse_button(False); self.rmb = False
             if (not self.rmb) and k0 <= t <= k1 and now >= nxt and (not aim_on or self.crosshair_ok()):
-                self.b.mouse_button(True); self.rmb = True; up_at = now + rng.uniform(.006, .013)
+                self.b.mouse_button(True); self.rmb = True; up_at = now + rng.uniform(.006, .013); self.mark("click")
                 nxt = max(nxt + gen.next_interval(), now + 1.0 / gen.hi); clicks += 1      # never faster than cps_max
                 if first_click is None: first_click = now
                 last_click = now
@@ -684,8 +755,9 @@ class Engine(threading.Thread):
             elif k0 <= t <= k1: wake = min(wake, nxt)
             self.wait_until(wake)
         # land exactly on the final pose so nothing drifts between segments
-        dx = int(round(yaw_at(dur) * cpd)) - sx; dy = int(round((pit_at(dur) - p_start) * cpd)) + trim - sy
+        dx = int(round(yaw_at(dur) * cpd)) + xtrim - sx; dy = int(round((pit_at(dur) - p_start) * cpd)) + trim - sy
         if dx or dy: self.b.mouse_move(dx, dy)
+        self.mark("seg %s end clicks=%d" % (kind, clicks))
         if self.rmb: self.b.mouse_button(False); self.rmb = False
         self.press("jump", False); self.travel_keys(0.0)
         self.pitch_deg = p_end
@@ -698,8 +770,9 @@ class Engine(threading.Thread):
     def session(self):
         cfg = self.cfg; self.log("hold detected - running"); n = 0
         try:
-            self.yaw_ref = None; self.init_bridge()
+            self.yaw_ref = None; self.init_bridge(); self.rec_start()
             start_fp = self.rng.uniform(20, 34); self.zero_pitch(start_fp)
+            if self.link_ok() and self.cfg.get("align_yaw", True): self.align_yaw()
             if self.vision_on():
                 self._prev_view = None; self._frozen = 0
                 r = self.pitch_error(start_fp)
@@ -711,8 +784,9 @@ class Engine(threading.Thread):
             while self.hold_ok() or first:
                 if not self.hold_ok(): break
                 self.segment(self.pick(first), jump=True); n += 1; first = False
+                if self.fell(): self.log("FELL off the bridge - stopping."); self.mark("FELL"); break
         finally:
-            self.release_all()
+            self.release_all(); self.rec_stop()
         self.log(f"SEQUENCE COMPLETE - segments sent: {n}")
 
     def test_turn(self):

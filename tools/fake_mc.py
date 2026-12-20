@@ -74,7 +74,7 @@ def face_target():
 def crosshair():
     F = forward_yaw(); side, (ox, oz) = OUT[int(round((F % 360) / 90)) % 4]
     d = ((yaw - (F + 180)) + 180) % 360 - 180
-    if mode["mode"] == "faces": ok = abs(d) < 20 and abs(pitch - face_target()) < 2.0
+    if mode["mode"] == "faces": ok = abs(d) < 3.0 and abs(pitch - face_target()) < 2.0
     else: ok = abs(d) < 20 and 72 <= pitch <= 78
     return ok, (ox, 64, oz), side
 
@@ -103,8 +103,8 @@ while running:
         seq += 1
         ok, blk, side = crosshair()
         lg = ledge[0] or (0, 0, 0)
-        if mode["mode"] == "faces" and ledge[0]: fc = " ".join(f"{60.0 + 0.4 * i:.3f} {1 if fgood >= 3 * (i + 1) else 0}" for i in range(5)); fc = fc + " " + fc
-        else: fc = " ".join(["NaN 0"] * 10)
-        try: usock.sendto(f"STB3 {yaw:.4f} {pitch:.4f} 0 {seq} 0.5 65.0 0.5 1 {1 if ok else 0} {blk[0]} {blk[1]} {blk[2]} {side if ok else -1} {lg[0]} {lg[1]} {lg[2]} {fc}".encode(), ("127.0.0.1", 25577))
+        if mode["mode"] == "faces" and ledge[0]: fy = (((forward_yaw() + 180.0) + 180.0) % 360.0) - 180.0; fc = " ".join(f"{60.0 + 0.4 * i:.3f} {fy:.3f} {1 if fgood >= 3 * (i + 1) else 0}" for i in range(5)); fc = fc + " " + fc
+        else: fc = " ".join(["NaN NaN 0"] * 10)
+        try: usock.sendto(f"STB4 {yaw:.4f} {pitch:.4f} 0 {seq} 0.5 65.0 0.5 1 {1 if ok else 0} {blk[0]} {blk[1]} {blk[2]} {side if ok else -1} {lg[0]} {lg[1]} {lg[2]} {fc}".encode(), ("127.0.0.1", 25577))
         except OSError: pass
     clock.tick(60)
