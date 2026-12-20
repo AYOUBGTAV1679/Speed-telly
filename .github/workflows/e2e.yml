@@ -1,7 +1,7 @@
 name: E2E on Windows (stand-in game window)
 on:
   push:
-    branches: [e2e-test, link-mod, link-v2, link-v3, link-v4, mod-copy]
+    branches: [e2e-test, link-mod, link-v2, link-v3, link-v4, mod-copy, fix/standalone-screen-aim]
   workflow_dispatch:
 permissions:
   contents: write
@@ -14,7 +14,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt pygame
-      - name: Run test
+      - name: Test F3 parser and bridge geometry
+        run: python tools/test_screen_aim.py
+      - name: Run stand-in game regression
         id: t
         continue-on-error: true
         run: python tools/e2e_test.py
