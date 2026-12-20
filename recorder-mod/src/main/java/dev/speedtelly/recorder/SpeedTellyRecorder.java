@@ -234,11 +234,21 @@ public class SpeedTellyRecorder {
         JsonArray rows = playbackEvents;
         if (rows == null) return;
         double elapsed = (System.nanoTime() - playbackStartNanos) / 1000000.0;
-        while (playbackIndex < rows.size()) {
+        // Never let a large overdue batch monopolize Minecraft's render/client thread.
+        // Process a bounded number of events per tick; remaining due events continue next tick.
+        final int maxEventsPerTick = 128;
+        int processed = 0;
+        while (playbackIndex < rows.size() && processed < maxEventsPerTick) {
             JsonArray row = rows.get(playbackIndex).getAsJsonArray();
+            if (row == null || row.size() < 2) {
+                playbackIndex++;
+                processed++;
+                continue;
+            }
             if (row.get(0).getAsDouble() > elapsed) break;
             applyPlaybackEvent(row);
             playbackIndex++;
+            processed++;
         }
         if (playbackIndex >= rows.size()) {
             playbackEvents = null;
