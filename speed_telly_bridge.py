@@ -41,6 +41,7 @@ DEFAULTS = {
     # mouse
     "sens": 0.5,          # vanilla options.txt mouseSensitivity (0.5 = 100%)
     "mouse_scale": 1.0,   # fine tune with the "Test 180" button
+    "crosshair_aim": True,  # with the link: search the pitch and click only while the crosshair is on a valid face
     "use_link": True,     # direct link to the game via the StbLink Weave mod (exact angles); falls back to screen assist
     "vision": True,       # screen assist: horizon pitch check + frozen-screen stop (needs mss + numpy)
     "fov_v": 70.0,        # only used until Auto-calibrate has measured px_per_deg
@@ -232,8 +233,12 @@ class LinkReader(threading.Thread):
             try:
                 data, _ = self.sock.recvfrom(256)
                 p = data.decode("ascii", "ignore").split()
-                if len(p) >= 5 and p[0] == "STB1":
-                    with self.lock: self.last = (float(p[1]), float(p[2]), int(p[3]), int(p[4]), time.perf_counter())
+                if len(p) >= 5 and p[0] in ("STB1", "STB2"):
+                    ex = None
+                    if p[0] == "STB2" and len(p) >= 14:
+                        ex = {"pos": (float(p[5]), float(p[6]), float(p[7])), "ground": int(p[8]), "hit": int(p[9]),
+                              "block": (int(p[10]), int(p[11]), int(p[12])), "side": int(p[13])}
+                    with self.lock: self.last = (float(p[1]), float(p[2]), int(p[3]), int(p[4]), time.perf_counter(), ex)
             except Exception:
                 pass
 
@@ -242,6 +247,12 @@ class LinkReader(threading.Thread):
         with self.lock: l = self.last
         if not l or time.perf_counter() - l[4] > max_age: return None
         return l[0], l[1], l[2], l[3]
+
+    def info(self, max_age=0.5):
+        """Extra data from the STB2 packet (position, onGround, block under the crosshair) or None."""
+        with self.lock: l = self.last
+        if not l or time.perf_counter() - l[4] > max_age: return None
+        return l[5]
 
     def wait_new(self, seq, timeout=0.3):
         end = time.perf_counter() + timeout
@@ -391,7 +402,7 @@ class Engine(threading.Thread):
         self.total_segments = 0; self.last_cps = 0.0
         self._prev_view = None; self._frozen = 0
         self.link = LinkReader(int(cfg.get("link_port", 25577))); self.link.start()
-        self.yaw_ref = None; self._link_state = None
+        self.yaw_ref = None; self._link_state = None; self.ledge = None; self.outward = None
 
     # --- helpers
     def cpd(self):
@@ -435,6 +446,29 @@ class Engine(threading.Thread):
 
     @staticmethod
     def _wrap(d): return (d + 180.0) % 360.0 - 180.0
+
+    _OUT = {3: (0, 1), 4: (-1, 0), 2: (0, -1), 5: (1, 0)}      # EnumFacing index -> (dx, dz): south, west, north, east
+
+    def init_bridge(self):
+        """Remember the takeoff ledge (block under the feet) and the travel direction at the start of a sequence."""
+        a = self.link.angles(); inf = self.link.info()
+        self.ledge = self.outward = None
+        if not a or not inf: return
+        q = int(round(((a[0] % 360.0) / 90.0))) % 4
+        self.outward = (3, 4, 2, 5)[q]                          # yaw 0 = south, 90 = west, 180 = north, 270 = east
+        x, y, z = inf["pos"]
+        self.ledge = (int(math.floor(x)), int(math.floor(y)) - 1, int(math.floor(z)))
+
+    def crosshair_ok(self):
+        """True when the crosshair is on a face the bridge can be extended from (same idea as the original mod's raycast check)."""
+        inf = self.link.info()
+        if not inf or not inf["hit"] or self.outward is None: return False
+        if inf["side"] not in (self.outward, 1): return False
+        if self.ledge is None: return True
+        ox, oz = self._OUT[self.outward]
+        dx, dy, dz = (inf["block"][i] - self.ledge[i] for i in range(3))
+        along = dx * ox + dz * oz; lateral = dx * oz - dz * ox
+        return -1 <= along <= 12 and lateral == 0 and 0 <= dy <= 3
 
     def link_calibrate(self):
         """Exact calibration from the game's own numbers: send known counts, read how many degrees they turned."""
@@ -562,6 +596,8 @@ class Engine(threading.Thread):
                 ey = self._wrap(self.yaw_ref - a[0]); ep = p_start - a[1]
                 dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0; dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
                 if dx0 or dy0: self.b.mouse_move(dx0, dy0)
+        aim_on = bool(cfg.get("crosshair_aim", True)) and self.link_ok() and self.link.info() is not None and self.outward is not None
+        srch = {"off": 0.0, "dir": -1.0, "t": 0.0, "found": False}
         gen = CPSGen(cfg["cps_min"], cfg["cps_max"], rng)
 
         to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)
@@ -588,10 +624,18 @@ class Engine(threading.Thread):
                 r = self.pitch_error(p_end)
                 if r and 1.5 <= abs(r[0]) <= 12.0:
                     trim += int(round(r[0] * cpd)); self.log("pitch fix: saw %.1f, wanted %.1f" % (r[1], p_end))
+            if aim_on and k0 <= t <= k1 and not srch["found"]:           # search the pitch until the crosshair is on a valid face
+                if self.crosshair_ok(): srch["found"] = True
+                elif now - srch["t"] >= 0.015:
+                    srch["t"] = now; step = 2.5 * srch["dir"]
+                    if abs(srch["off"] + step) > 14.0: srch["dir"] = -srch["dir"]; step = 2.5 * srch["dir"]
+                    srch["off"] += step; trim += int(round(step * cpd))
+            if aim_on and t > k1 and srch["off"]:                           # window over: give the search offset back
+                trim -= int(round(srch["off"] * cpd)); srch["off"] = 0.0
             if "jump" and now >= jump_off: self.press("jump", False)
             self.travel_keys(yaw_at(max(0.0, t - lag)))
             if self.rmb and now >= up_at: self.b.mouse_button(False); self.rmb = False
-            if (not self.rmb) and k0 <= t <= k1 and now >= nxt:
+            if (not self.rmb) and k0 <= t <= k1 and now >= nxt and (not aim_on or self.crosshair_ok()):
                 self.b.mouse_button(True); self.rmb = True; up_at = now + rng.uniform(.006, .013)
                 nxt = max(nxt + gen.next_interval(), now + 1.0 / gen.hi); clicks += 1      # never faster than cps_max
                 if first_click is None: first_click = now
@@ -615,7 +659,7 @@ class Engine(threading.Thread):
     def session(self):
         cfg = self.cfg; self.log("hold detected - running"); n = 0
         try:
-            self.yaw_ref = None
+            self.yaw_ref = None; self.init_bridge()
             start_fp = self.rng.uniform(20, 34); self.zero_pitch(start_fp)
             if self.vision_on():
                 self._prev_view = None; self._frozen = 0
