@@ -16,7 +16,7 @@ The recorder captures per-tick yaw/pitch, inferred relative mouse deltas, moveme
 ## Components
 
 - `recorder-mod/`: client-only Forge 1.8.9 recorder. It records only; it does not automate gameplay.
-- `speed_telly_bridge.py`: Windows import/playback app. Legacy desktop recording code remains as a fallback, but the recommended path is recording from inside Minecraft with the mod.
+- `speed_telly_bridge.py`: Windows import/playback app. The intended workflow is mod-based recording inside Minecraft; desktop mouse-hook recording is not the supported path.
 - `.github/workflows/recorder-build.yml`: CI build for the Forge recorder JAR.
 
 ## Important limitations
