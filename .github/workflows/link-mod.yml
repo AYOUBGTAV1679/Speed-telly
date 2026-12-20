@@ -32,17 +32,18 @@ jobs:
           PY
           cd wl && chmod +x gradlew
           set +e
-          ./gradlew :loader:build :api:v1_8:build :mod-testing:build --no-daemon --stacktrace 2>&1 | tee ../build.log
-          if [ ! -f mod-testing/build/libs/mod-testing-1.0.jar ]; then
-            echo "== targeted build failed, trying the full build" | tee -a ../build.log
-            ./gradlew build --continue --no-daemon 2>&1 | tee -a ../build.log
-          fi
+          for attempt in 1 2 3; do
+            echo "== attempt $attempt" | tee -a ../build.log
+            ./gradlew :loader:build :api:v1_8:build :mod-testing:build --no-daemon --stacktrace --refresh-dependencies 2>&1 | tee -a ../build.log
+            [ -f mod-testing/build/libs/mod-testing-1.0.jar ] && break
+            sleep 20
+          done
           test -f mod-testing/build/libs/mod-testing-1.0.jar
       - name: Publish jars and log to branch link-build
         if: always()
         run: |
           if [ ! -f wl/mod-testing/build/libs/mod-testing-1.0.jar ]; then
-            mkdir -p failinfo; tail -n 60 build.log > failinfo/build-tail.log 2>/dev/null; grep -n -E 'What went wrong|Execution failed|Could not|^e: ' -A 6 build.log | head -120 > failinfo/errors.txt 2>/dev/null
+            mkdir -p failinfo; tail -n 60 build.log > failinfo/build-tail.log 2>/dev/null; head -n 150 build.log > failinfo/build-head.log; grep -n -E 'What went wrong|Execution failed|Could not|^e: ' -A 6 build.log | head -120 > failinfo/errors.txt 2>/dev/null
             git config user.name ci; git config user.email ci@users.noreply.github.com
             git checkout --orphan link-build-failed; git rm -rf . -q || true; mkdir -p out; cp -r failinfo/. out/; git add out; git commit -q -m 'failed build info'; git push -q -f origin link-build-failed
             exit 0
