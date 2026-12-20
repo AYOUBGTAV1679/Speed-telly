@@ -39,9 +39,9 @@ def diag():
     EP = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
     def cb(h, _):
         b = ctypes.create_unicode_buffer(256); u.GetWindowTextW(h, b, 256)
-        if b.value: wins.append(f"{'V' if u.IsWindowVisible(h) else 'h'} {b.value[:40]}")
+        if b.value: wins.append(f"{'V' if u.IsWindowVisible(h) else 'h'}:{b.value[:28]}")
         return True
-    u.EnumWindows(EP(cb), 0); lines.append(f"{len(wins)} titled top-level windows: " + " ; ".join(wins[:12]))
+    u.EnumWindows(EP(cb), 0); lines.append(f"{len(wins)} titled top-level windows: " + " ; ".join(w for w in wins if w.startswith("V") or "ine" in w or "ython" in w or "fake" in w.lower() or "pygame" in w.lower()))
     for l in lines: print("::notice::DIAG " + l, flush=True)
 
 try:
