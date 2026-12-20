@@ -41,6 +41,7 @@ DEFAULTS = {
     # mouse
     "sens": 0.5,          # vanilla options.txt mouseSensitivity (0.5 = 100%)
     "mouse_scale": 1.0,   # fine tune with the "Test 180" button
+    "use_link": True,     # direct link to the game via the StbLink Weave mod (exact angles); falls back to screen assist
     "vision": True,       # screen assist: horizon pitch check + frozen-screen stop (needs mss + numpy)
     "fov_v": 70.0,        # only used until Auto-calibrate has measured px_per_deg
     "px_per_deg": 0.0,
@@ -213,6 +214,44 @@ def calibrate_spin(grab, move, cpd_est, step_deg=2.0, settle=0.035):
     return best, sent, quality, ppd
 
 
+# ---------------------------------------------------------------- direct link to the game (StbLink Weave mod)
+class LinkReader(threading.Thread):
+    """Receives the REAL camera angles from the StbLink mod: UDP 127.0.0.1:25577, text 'STB1 yaw pitch screenOpen seq'."""
+    def __init__(self, port=25577):
+        super().__init__(daemon=True)
+        self.lock = threading.Lock(); self.last = None; self.stop_flag = False; self.sock = None
+        try:
+            import socket
+            self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            self.sock.bind(("127.0.0.1", port)); self.sock.settimeout(0.2)
+        except OSError:
+            self.sock = None
+
+    def run(self):
+        while self.sock and not self.stop_flag:
+            try:
+                data, _ = self.sock.recvfrom(256)
+                p = data.decode("ascii", "ignore").split()
+                if len(p) >= 5 and p[0] == "STB1":
+                    with self.lock: self.last = (float(p[1]), float(p[2]), int(p[3]), int(p[4]), time.perf_counter())
+            except Exception:
+                pass
+
+    def angles(self, max_age=0.5):
+        """(yaw, pitch, screen_open, seq) or None when the mod is not sending."""
+        with self.lock: l = self.last
+        if not l or time.perf_counter() - l[4] > max_age: return None
+        return l[0], l[1], l[2], l[3]
+
+    def wait_new(self, seq, timeout=0.3):
+        end = time.perf_counter() + timeout
+        while time.perf_counter() < end:
+            a = self.angles()
+            if a and a[3] != seq: return a
+            time.sleep(0.002)
+        return self.angles()
+
+
 # ---------------------------------------------------------------- backends
 class Backend:
     """Dry-run backend (records events). Used for tests and on non-Windows."""
@@ -351,6 +390,8 @@ class Engine(threading.Thread):
         self.pitch_deg = 25.0
         self.total_segments = 0; self.last_cps = 0.0
         self._prev_view = None; self._frozen = 0
+        self.link = LinkReader(int(cfg.get("link_port", 25577))); self.link.start()
+        self.yaw_ref = None; self._link_state = None
 
     # --- helpers
     def cpd(self):
@@ -387,7 +428,55 @@ class Engine(threading.Thread):
             sx = max(-chunk, min(chunk, dx)); sy = max(-chunk, min(chunk, dy))
             self.b.mouse_move(sx, sy); dx -= sx; dy -= sy; time.sleep(0.002)
 
+    def link_ok(self):
+        if not self.cfg.get("use_link", True): return False
+        a = self.link.angles()
+        return bool(a) and not a[2]
+
+    @staticmethod
+    def _wrap(d): return (d + 180.0) % 360.0 - 180.0
+
+    def link_calibrate(self):
+        """Exact calibration from the game's own numbers: send known counts, read how many degrees they turned."""
+        cpd0 = self.cpd(); scale0 = self.cfg["mouse_scale"]
+        a0 = self.link.angles()
+        if not a0 or a0[2]:
+            self.log("Link calibrate: no data from the game (mod not loaded?) or a menu is open."); return False
+        start_yaw, ratios = a0[0], []
+        for deg in (20.0, -20.0, 20.0):
+            a = self.link.angles(); seq = a[3]
+            self.move_counts(int(round(deg * cpd0)), 0); self.link.wait_new(seq, 0.4); self.sleep(0.25)
+            b = self.link.angles()
+            if not b: self.log("Link calibrate: lost the link."); return False
+            ratios.append(abs(b[0] - a[0]) / abs(deg))
+        ratios.sort(); k = ratios[1]
+        if k < 0.02:
+            self.log("Link calibrate: the camera did not move - is the game focused (Raw Input OFF)?"); return False
+        new = max(0.05, min(40.0, scale0 / k))
+        self.cfg["mouse_scale"] = round(new, 4); self.cfg["calibrated"] = True; save_cfg(self.cfg)
+        self.new_scale = new
+        for _ in range(4):                                     # return to the starting view
+            a = self.link.angles()
+            if not a: break
+            err = self._wrap(start_yaw - a[0])
+            if abs(err) < 0.2: break
+            seq = a[3]; self.move_counts(int(round(err * self.cpd())), 0); self.link.wait_new(seq, 0.3); self.sleep(0.1)
+        self.log(f"Link calibrate OK: mouse scale {scale0:.4f} -> {new:.4f} (exact, from the game's own angles). Saved.")
+        self.log("@scale=%.4f" % new)
+        return True
+
     def zero_pitch(self, to):
+        if self.link_ok():                                     # closed loop on the real pitch
+            try:
+                for _ in range(10):
+                    a = self.link.angles()
+                    if not a: break
+                    err = to - a[1]
+                    if abs(err) < 0.3: break
+                    seq = a[3]; self.move_counts(0, int(round(err * self.cpd()))); self.link.wait_new(seq, 0.3); self.sleep(0.04)
+                self.pitch_deg = float(to); return
+            except Exception:
+                pass
         # Anchor on the straight-down limit (+90): any scale error then keeps the camera
         # looking at the ground instead of drifting up into the sky.
         self.move_counts(0, int(round(200 * self.cpd())))
@@ -430,6 +519,9 @@ class Engine(threading.Thread):
 
     def pitch_error(self, target):
         """Returns (error_deg, measured_deg) or None. error = target - measured."""
+        if self.link_ok():
+            a = self.link.angles()
+            if a: return target - a[1], a[1]
         try:
             g = self.grab_full()
             est = measure_pitch(g, self.f_px(g.shape[0]))
@@ -462,7 +554,14 @@ class Engine(threading.Thread):
         lag = rng.uniform(.05, .10)
         b0, b1 = (x * dur for x in P["back"]); k0, k1 = (x * dur for x in P["place"]); f0, f1 = (x * dur for x in P["fwd"])
         cpd = self.cpd(); sx = sy = 0; trim = 0; measured = False
-        vis = self.vision_on()
+        vis = self.vision_on() or self.link_ok()
+        if self.link_ok():                                       # absolute pose correction: errors can never pile up
+            a = self.link.angles()
+            if a:
+                if self.yaw_ref is None: self.yaw_ref = a[0]
+                ey = self._wrap(self.yaw_ref - a[0]); ep = p_start - a[1]
+                dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0; dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
+                if dx0 or dy0: self.b.mouse_move(dx0, dy0)
         gen = CPSGen(cfg["cps_min"], cfg["cps_max"], rng)
 
         to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)
@@ -516,6 +615,7 @@ class Engine(threading.Thread):
     def session(self):
         cfg = self.cfg; self.log("hold detected - running"); n = 0
         try:
+            self.yaw_ref = None
             start_fp = self.rng.uniform(20, 34); self.zero_pitch(start_fp)
             if self.vision_on():
                 self._prev_view = None; self._frozen = 0
@@ -546,6 +646,9 @@ class Engine(threading.Thread):
         self.log("Test 180 done: you should have turned exactly half a circle and come back.")
 
     def auto_calibrate(self):
+        if self.cfg.get("use_link", True) and self.link.angles() is not None:
+            self.log("Link calibrate: switching to the game in 2 s ..."); self.b.focus_game(); self.sleep(2.0)
+            if self.link_calibrate(): return
         self.log("Auto-calibrate: switching to the game in 3 s. Stand still, look LEVEL at the horizon, scene with objects.")
         self.b.focus_game(); self.sleep(3.0)
         f = self.cfg["sens"] * 0.6 + 0.2; base = 1.0 / (f ** 3 * 8 * 0.15)
@@ -575,6 +678,9 @@ class Engine(threading.Thread):
                 self.cfg["direction"] = "left" if self.cfg["direction"] == "right" else "right"
                 self.log("turn direction: " + self.cfg["direction"])
                 while self.phys("key_direction") and not self.quit: time.sleep(0.02)
+            st_link = self.link.angles() is not None
+            if st_link != self._link_state:
+                self._link_state = st_link; self.log("GAME LINK: " + ("connected - exact camera angles from the mod" if st_link else "not connected (using screen assist)"))
             if self.focus_request: self.focus_request = False; self.b.refresh(); self.b.focus_game()
             if self.test_request: self.test_request = False; self.test_turn()
             if self.calib_request: self.calib_request = False; self.auto_calibrate()
