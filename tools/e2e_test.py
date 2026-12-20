@@ -28,6 +28,22 @@ def check(name, ok, detail):
     print(f"::{'notice' if ok else 'error'}::CHECK {name}: {'PASS' if ok else 'FAIL'} - {detail}", flush=True)
 
 
+def prepare():
+    """CI only: the runner's own console steals focus and covers the game. Minimise it, pin the game on top."""
+    import ctypes
+    from ctypes import wintypes
+    u = stb.U32
+    EP = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+    def cb(h, _):
+        bf = ctypes.create_unicode_buffer(256); u.GetWindowTextW(h, bf, 256)
+        if u.IsWindowVisible(h) and ("ProgramData" in bf.value or "System Properties" in bf.value): u.ShowWindow(h, 6)
+        return True
+    u.EnumWindows(EP(cb), 0)
+    u.keybd_event(0x12, 0, 0, 0); u.keybd_event(0x12, 0, 2, 0)            # Alt tap: allows SetForegroundWindow
+    u.ShowWindow(b.hwnd, 9); u.SetWindowPos(b.hwnd, -1, 20, 20, 0, 0, 0x0001 | 0x0040)
+    b.focus_game(); time.sleep(0.4)
+    return b.game_foreground()
+
 def diag():
     import ctypes
     from ctypes import wintypes
@@ -60,19 +76,19 @@ try:
     check("window_found", b.hwnd, b.title)
     cfg = dict(stb.DEFAULTS); cfg["sens"] = 0.5                  # deliberately wrong: the fake game uses 0.32
     eng = stb.Engine(b, cfg, log)
-    b.linear_mouse(True); b.focus_game(); time.sleep(1.5)
+    b.linear_mouse(True); prepare(); time.sleep(1.0)
     res["notes"].append(f"foreground after focus_game: {b.game_foreground()}; game focused (SDL): {truth().get('focused')}")
     log(res["notes"][-1]); shot("0_start")
 
-    eng.zero_pitch(25); time.sleep(0.6); t0 = truth(); shot("1_before_calibration")
+    log(f"game in foreground: {prepare()}"); eng.zero_pitch(25); time.sleep(0.6); t0 = truth(); shot("1_before_calibration")
     log(f"before calibration: asked 25, real pitch {t0['pitch']:.1f}")
     check("uncalibrated_is_wrong", abs(t0["pitch"] - 25) > 8, f"real pitch {t0['pitch']:.1f} (wanted 25)")
 
-    eng.auto_calibrate(); time.sleep(0.6); shot("2_after_calibration")
+    prepare(); eng.auto_calibrate(); time.sleep(0.6); shot("2_after_calibration")
     exp = ((0.5 * .6 + .2) ** 3) / ((0.32 * .6 + .2) ** 3)
     check("scale_measured", abs(cfg["mouse_scale"] - exp) / exp < 0.06, f"mouse_scale {cfg['mouse_scale']} expected {exp:.3f}")
 
-    eng.zero_pitch(25); time.sleep(0.6); t1 = truth(); shot("3_pitch25")
+    log(f"game in foreground: {prepare()}"); eng.zero_pitch(25); time.sleep(0.6); t1 = truth(); shot("3_pitch25")
     check("pitch_after_calibration", abs(t1["pitch"] - 25) < 3.0, f"real pitch {t1['pitch']:.2f} (wanted 25)")
 
     y0 = truth()["yaw"]; eng.b.mouse_move(int(round(90 * eng.cpd())), 0); time.sleep(0.6); y1 = truth()["yaw"]
@@ -85,7 +101,7 @@ try:
     else:
         check("vision_pitch", False, "vision unavailable (mss/numpy missing?)")
 
-    b.focus_game(); stb.U32.ShowWindow(b.hwnd, 9); time.sleep(0.5)
+    log(f"game in foreground: {prepare()}")
     eng.zero_pitch(27); time.sleep(0.3); yaw_ref = truth()["yaw"]
     b.game_foreground = lambda: True                              # math test: do not depend on runner focus rules
     for i in range(3):
