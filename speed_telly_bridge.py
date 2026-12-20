@@ -219,6 +219,18 @@ class Controller:
         while GetMessageW(ctypes.byref(msg),None,0,0)>0:
             user32.TranslateMessage(ctypes.byref(msg)); user32.DispatchMessageW(ctypes.byref(msg))
 
+    def import_recording(self):
+        path=filedialog.askopenfilename(title="Import STBR recording",filetypes=[("SpeedTelly recording","*.stbr"),("All files","*.*")])
+        if not path: return
+        try:
+            data=json.loads(zlib.decompress(Path(path).read_bytes()))
+            if data.get("format") != 1 or not isinstance(data.get("events"),list):
+                raise ValueError("Unsupported STBR format")
+            self.profile=Path(path)
+            self.say("Imported %d events: %s" % (len(data["events"]), self.profile.name))
+        except Exception as exc:
+            messagebox.showerror("SpeedTellyBridge","Could not open STBR: "+str(exc))
+
     def refresh(self):
         with self.lock:
             rec=self.recording; play=self.playing
@@ -248,7 +260,7 @@ tk.Label(root,text="SpeedTellyBridge",font=("Segoe UI",18,"bold"),bg="#20242b",f
 tk.Label(root,textvariable=ctl.mode,font=("Segoe UI",12,"bold"),bg="#20242b",fg="#55dd99").pack(anchor="w",pady=(12,4))
 tk.Label(root,textvariable=ctl.status,wraplength=420,justify="left",bg="#20242b",fg="#ffffff").pack(anchor="w",pady=7)
 tk.Label(root,text="R: بدء التسجيل / حفظه\nB: إعادة الحركة أثناء استمرار الضغط فقط",bg="#20242b",fg="#d8dee9",justify="left").pack(anchor="w",pady=5)
-tk.Label(root,text="يحفظ آخر تسجيل محلياً داخل AppData.",bg="#20242b",fg="#aab4c3").pack(anchor="w")
+tk.Button(root,text="Import mod .stbr recording",command=ctl.import_recording,bg="#3b4655",fg="white",relief="flat",padx=10,pady=5).pack(anchor="w",pady=(7,0))
 threading.Thread(target=ctl.hook_thread,daemon=True).start()
 root.protocol("WM_DELETE_WINDOW",ctl.close)
 root.mainloop()
