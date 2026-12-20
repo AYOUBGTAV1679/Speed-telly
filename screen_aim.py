@@ -187,7 +187,7 @@ def aim_candidates(
 
         dx, dy, dz = tx - eye[0], ty - eye[1], tz - eye[2]
         horizontal = math.hypot(dx, dz)
-        if horizontal < 1e-5:
+        if horizontal < 1e-5 or math.sqrt(dx * dx + dy * dy + dz * dz) > 4.5:
             continue
         yaw = wrap180(math.degrees(math.atan2(-dx, dz)))
         pitch = math.degrees(math.atan2(-dy, horizontal))
@@ -303,7 +303,7 @@ class ScreenStateReader:
             if exe.is_file():
                 pytesseract.pytesseract.tesseract_cmd = str(exe)
                 if tessdata.is_dir():
-                    os.environ["TESSDATA_PREFIX"] = str(tessdata)
+                    os.environ["STB_TESSDATA_DIR"] = str(tessdata)
                 return
         # Allows developer runs when Tesseract is installed system-wide.
         return
@@ -325,11 +325,11 @@ class ScreenStateReader:
         crop = crop.resize((max(2, crop.width * 2), max(2, crop.height * 2)), Image.Resampling.LANCZOS)
         # Preserve white F3 glyphs while removing most of the scene texture.
         crop = crop.point(lambda value: 255 if value >= 145 else 0)
-        return pytesseract.image_to_string(
-            crop,
-            lang="eng",
-            config="--oem 1 --psm 6 -c preserve_interword_spaces=1",
-        )
+        config = "--oem 1 --psm 6 -c preserve_interword_spaces=1"
+        tessdata = os.environ.get("STB_TESSDATA_DIR")
+        if tessdata:
+            config += ' --tessdata-dir "%s"' % tessdata.replace('"', "")
+        return pytesseract.image_to_string(crop, lang="eng", config=config)
 
     def _run(self) -> None:
         try:
