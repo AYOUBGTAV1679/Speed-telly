@@ -23,6 +23,13 @@ jobs:
           rm -rf wl/mod-testing/src
           cp -r link-mod/src wl/mod-testing/src
           cp link-mod/build.gradle.kts wl/mod-testing/build.gradle.kts
+          python3 - <<'PY'
+          p = "wl/settings.gradle.kts"; s = open(p).read()
+          old = 'includeBuild("api") {\n    setDependencySubstitution("net.weavemc.api:api")\n}'
+          new = 'includeBuild("api") {\n    dependencySubstitution {\n        substitute(module("net.weavemc.api:api")).using(project(":"))\n        substitute(module("net.weavemc.api:v1_8")).using(project(":v1_8"))\n    }\n}'
+          assert old in s, "settings pattern not found"
+          open(p, "w").write(s.replace(old, new))
+          PY
           cd wl && chmod +x gradlew
           ./gradlew build --no-daemon --stacktrace 2>&1 | tee ../build.log
       - name: Publish jars and log to branch link-build
@@ -31,6 +38,7 @@ jobs:
           mkdir -p dist
           cp wl/loader/build/libs/*-all.jar dist/ 2>/dev/null || true
           cp wl/mod-testing/build/libs/*.jar dist/ 2>/dev/null || true
+          find wl/api -path '*v1_8/build/libs/*.jar' -exec cp {} dist/ \; 2>/dev/null || true
           tail -n 60 build.log > dist/build-tail.log 2>/dev/null || true
           grep -n -E 'What went wrong|Execution failed|Could not|Caused by: [a-z.]*(Exception|Error)|^e: |error:' -A 8 build.log | head -90 > dist/errors.txt 2>/dev/null || true
           ls -la dist > dist/FILES.txt

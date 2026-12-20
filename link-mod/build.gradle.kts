@@ -24,6 +24,7 @@ repositories {
 dependencies {
     implementation(libs.weave.internals)
     implementation(libs.weave.loader)
+    implementation("net.weavemc.api:v1_8:${libs.versions.weave.get()}")
 }
 
 kotlin {
