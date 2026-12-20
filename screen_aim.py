@@ -346,9 +346,10 @@ class ScreenStateReader:
             started = time.perf_counter()
             try:
                 frame = self.capture_rgb()
+                captured_at = time.perf_counter()
                 text = self._ocr(frame)
                 self.last_ocr_text = text
-                state = parse_debug_text(text, timestamp=time.perf_counter())
+                state = parse_debug_text(text, timestamp=captured_at)
                 if state is not None:
                     with self._lock:
                         self._latest = state
