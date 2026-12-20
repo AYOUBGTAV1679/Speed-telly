@@ -259,7 +259,7 @@ class ScreenStateReader:
         self,
         capture_rgb: Callable[[], object],
         log: Optional[Callable[[str], None]] = None,
-        interval: float = 0.12,
+        interval: float = 0.08,
     ) -> None:
         self.capture_rgb = capture_rgb
         self.log = log or (lambda _message: None)
@@ -321,7 +321,7 @@ class ScreenStateReader:
         width, height = image.size
         # All three required 1.8.9 fields (XYZ, Facing, Looking at) are
         # emitted in GuiOverlayDebug.call() in the upper-left text column.
-        crop = image.crop((0, 0, max(1, int(width * 0.72)), max(1, int(height * 0.88))))
+        crop = image.crop((0, 0, max(1, int(width * 0.58)), max(1, int(height * 0.65))))
         crop = ImageOps.grayscale(crop)
         crop = ImageOps.autocontrast(crop)
         crop = crop.resize((max(2, crop.width * 2), max(2, crop.height * 2)), Image.Resampling.LANCZOS)
