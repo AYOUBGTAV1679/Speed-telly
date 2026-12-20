@@ -30,6 +30,7 @@ jobs:
           python -m pip install -r requirements.txt pyinstaller
           python -c "import mss, numpy, pytesseract, PIL; print('deps ok', numpy.__version__)"
           python tools/test_screen_aim.py
+          python tools/test_screen_ocr.py
       - name: Build
         run: |
           python -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --hidden-import mss --hidden-import numpy --hidden-import pytesseract --collect-submodules mss --collect-all PIL --add-data "vendor/tesseract;vendor/tesseract" speed_telly_bridge.py
