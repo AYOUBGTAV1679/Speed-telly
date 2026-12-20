@@ -34,6 +34,7 @@ public class SpeedTellyRecorder {
     private final boolean[] lastMouse = new boolean[3];
     private final boolean[] lastKeys = new boolean[7];
     private float lastYaw, lastPitch;
+    private double pendingMouseX, pendingMouseY;
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
@@ -58,6 +59,7 @@ public class SpeedTellyRecorder {
         for (int i = 0; i < 3; i++) lastMouse[i] = Mouse.isButtonDown(i);
         lastYaw = mc.thePlayer.rotationYaw;
         lastPitch = mc.thePlayer.rotationPitch;
+        pendingMouseX = pendingMouseY = 0.0;
         for (int i = 0; i < 7; i++) lastKeys[i] = keyState(i);
         mc.thePlayer.addChatMessage(new net.minecraft.util.ChatComponentText("§c● RECORDING §7— press R again to save"));
     }
@@ -107,9 +109,13 @@ public class SpeedTellyRecorder {
         float dpitch = pitch - lastPitch;
         float sensitivity = mc.gameSettings.mouseSensitivity * 0.6F + 0.2F;
         float degreesPerMousePixel = sensitivity * sensitivity * sensitivity * 1.2F;
-        if (Math.abs(dyaw) > 0.0001F || Math.abs(dpitch) > 0.0001F) {
-            add("m", Math.round(dyaw / degreesPerMousePixel), Math.round(-dpitch / degreesPerMousePixel));
-        }
+        pendingMouseX += dyaw / degreesPerMousePixel;
+        pendingMouseY += -dpitch / degreesPerMousePixel;
+        int mouseX = (int) Math.round(pendingMouseX);
+        int mouseY = (int) Math.round(pendingMouseY);
+        pendingMouseX -= mouseX;
+        pendingMouseY -= mouseY;
+        if (mouseX != 0 || mouseY != 0) add("m", mouseX, mouseY);
         lastYaw = yaw;
         lastPitch = pitch;
         int[] virtualKeys = {0x57, 0x53, 0x41, 0x44, 0x20, 0x11, 0x10};
