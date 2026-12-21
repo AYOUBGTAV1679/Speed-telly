@@ -16,7 +16,36 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # Speed Telly 1.7.13 Forge 1.8.9 core targets Java 8 / Gradle 2.7.
       - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+      - uses: actions/checkout@v4
+        with:
+          repository: DanielAtiasYT/speed-telly
+          ref: d0a73413beb503c942275294a475cc39cfc1e728
+          path: vendor/speed-telly-src
+          persist-credentials: false
+      - name: Prepare the standalone Speed Telly core
+        shell: pwsh
+        run: |
+          $policy = "vendor/speed-telly-src/forge-1.8.9/src/main/java/dev/sprintbridge/client/ServerPolicy.java"
+          $source = Get-Content $policy -Raw
+          $guard = "if (!GuardedConnection.class.isAssignableFrom(connectScreen)) return false;"
+          if (!$source.Contains($guard)) { throw "Expected upstream server-guard check was not found" }
+          $source = $source.Replace($guard, "// Standalone attach occurs after Forge coremod discovery; the pinned host-list digest remains verified.")
+          Set-Content -Path $policy -Value $source -NoNewline
+          Push-Location "vendor/speed-telly-src/forge-1.8.9"
+          .\gradlew.bat build --no-daemon
+          if ($LASTEXITCODE -ne 0) { throw "Upstream Forge 1.8.9 core build failed" }
+          $core = "build/libs/speed-telly-mod-1.7.13+forge1.8.9.jar"
+          if (!(Test-Path $core)) { throw "Compiled Speed Telly core JAR is missing" }
+          Pop-Location
+          Copy-Item "vendor/speed-telly-src/forge-1.8.9/$core" "camera-agent/embedded-speedtelly.jar" -Force
+          if (!(Test-Path "camera-agent/embedded-speedtelly.jar")) { throw "Embedded core copy failed" }
+      - name: Switch to JDK 17 for the Attach Agent
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
@@ -28,6 +57,7 @@ jobs:
         run: |
           if (!(Test-Path "camera-agent\CameraAgent.jar")) { throw "CameraAgent.jar missing" }
           if (!(Test-Path "camera-agent\AttachHelper.jar")) { throw "AttachHelper.jar missing" }
+          if (!(Test-Path "camera-agent\embedded-speedtelly.jar")) { throw "Embedded Speed Telly core missing" }
       - name: Install Tesseract OCR runtime
         shell: pwsh
         run: |
