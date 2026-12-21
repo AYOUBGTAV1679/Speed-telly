@@ -32,4 +32,13 @@ assert "while ((line = in.readLine()) != null)" in (
     ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java"
 ).read_text(encoding="utf-8")
 
-print("Camera Agent integration checks passed.")
+
+assert "core_status" in APP
+assert 'self.camera.core_status()' in APP
+assert 'native[0] != "ACTIVE"' in APP
+assert "installEmbeddedSpeedTelly" in JAVA
+assert "embedded-speedtelly.jar" in JAVA
+assert "CORE_STATUS" in (
+    ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java"
+).read_text(encoding="utf-8")
+\nprint("Camera Agent integration checks passed.")
