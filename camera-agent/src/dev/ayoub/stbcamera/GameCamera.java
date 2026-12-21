@@ -6,6 +6,11 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.lang.instrument.Instrumentation;
+import java.io.File;
+import java.io.InputStream;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 /**
  * Reflection-only Minecraft 1.8.9 adapter. Uses the in-game Entity.setAngles
  * application path used by Speed Telly's camera routine, not Windows SendInput.
@@ -20,6 +25,9 @@ public final class GameCamera {
     private static volatile Class<?> mcType;
     private static volatile Instrumentation instrumentation;
     private static volatile boolean mouseHookInstalled;
+    private static volatile boolean coreAttached;
+    private static volatile String coreState = "WAITING_FOR_WORLD";
+    private static volatile long coreRetryAt;
     private GameCamera() { }
 
     static void start(Instrumentation inst) {
@@ -90,7 +98,68 @@ public final class GameCamera {
             double[] target = targetNow(); applyLook(player, (float)target[0], (float)target[1]);
         }
         latest = snapshot(player, screen, ++sequence); error = "connected";
+        if (!screen && player != null) installEmbeddedSpeedTelly(mc);
     }
+    /** Status of the original Speed Telly 1.7.13 Forge core embedded in this Agent. */
+    static String embeddedCoreStatus() {
+        return "CORE|" + coreState.replace('|', '/') .replace('\\n', ' ');
+    }
+
+    /**
+     * Loads the upstream Forge 1.8.9 implementation into LaunchClassLoader after
+     * Forge has started. It is not registered through the mods directory.
+     */
+    private static synchronized void installEmbeddedSpeedTelly(Object mc) {
+        if (coreAttached || System.nanoTime() < coreRetryAt) return;
+        try {
+            ClassLoader gameLoader = mc.getClass().getClassLoader();
+            File embedded = extractEmbeddedCore();
+            Method addUrl = gameLoader.getClass().getMethod("addURL", URL.class);
+            addUrl.invoke(gameLoader, embedded.toURI().toURL());
+
+            Class<?> bridge = Class.forName("dev.sprintbridge.client.SprintBridge", true, gameLoader);
+            Method init = bridge.getDeclaredMethod("init");
+            init.setAccessible(true);
+            init.invoke(null);
+
+            Class<?> handlerType = Class.forName("dev.sprintbridge.client.SpeedTellyForge", true, gameLoader);
+            Object handler = handlerType.getDeclaredConstructor().newInstance();
+            Method modInit = handlerType.getMethod("init",
+                    Class.forName("net.minecraftforge.fml.common.event.FMLInitializationEvent", true, gameLoader));
+            // The original init method registers the Forge-bus listeners and ServerJoinGuard.
+            modInit.invoke(handler, new Object[] { null });
+
+            // Forge 1.8.9 posts client/render tick events on the FML event bus.
+            Class<?> fmlType = Class.forName("net.minecraftforge.fml.common.FMLCommonHandler", true, gameLoader);
+            Object fml = fmlType.getMethod("instance").invoke(null);
+            Object fmlBus = fmlType.getMethod("bus").invoke(fml);
+            Method register = fmlBus.getClass().getMethod("register", Object.class);
+            register.invoke(fmlBus, handler);
+
+            coreState = "ACTIVE";
+            coreAttached = true;
+            System.out.println("[STB Camera Agent] Embedded Speed Telly 1.7.13 core is active.");
+        } catch (Throwable ex) {
+            Throwable cause = ex;
+            while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
+            coreState = "ERROR:" + cause.getClass().getSimpleName() + ":" + String.valueOf(cause.getMessage());
+            coreRetryAt = System.nanoTime() + 5000000000L;
+            System.err.println("[STB Camera Agent] Embedded core attach failed: " + cause);
+        }
+    }
+
+    private static File extractEmbeddedCore() throws Exception {
+        File folder = new File(System.getProperty("java.io.tmpdir"), "SpeedTellyBridge");
+        if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("cannot create temporary core directory");
+        File jar = new File(folder, "speed-telly-forge-1.8.9-1.7.13.jar");
+        try (InputStream in = CameraAgent.class.getResourceAsStream("/embedded-speedtelly.jar")) {
+            if (in == null) throw new IllegalStateException("embedded-speedtelly.jar is missing from CameraAgent.jar");
+            Files.copy(in, jar.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        jar.deleteOnExit();
+        return jar;
+    }
+
     private static double[] targetNow() {
         synchronized (GameCamera.class) {
             if (turnDuration <= 0L) return new double[] {targetYaw, targetPitch};
