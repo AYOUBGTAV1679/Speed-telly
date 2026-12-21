@@ -2,5 +2,5 @@ Manifest-Version: 1.0
 Agent-Class: dev.ayoub.stbcamera.CameraAgent
 Premain-Class: dev.ayoub.stbcamera.CameraAgent
 Can-Redefine-Classes: false
-Can-Retransform-Classes: false
+Can-Retransform-Classes: true
 
