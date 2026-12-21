@@ -16,6 +16,10 @@ mkdir build\agent
 mkdir build\attach
 mkdir build\relocator
 javac -encoding UTF-8 -source 8 -target 8 -cp deps\asm-9.7.1.jar -d build\agent src\dev\ayoub\stbcamera\*.java || exit /b 1
+pushd build\agent
+jar xf ..\..\deps\asm-9.7.1.jar || (popd & exit /b 1)
+if exist META-INF\MANIFEST.MF del META-INF\MANIFEST.MF
+popd
 if not exist embedded-speedtelly.jar (echo Embedded Speed Telly Forge core is missing.& exit /b 1)
 copy /y embedded-speedtelly.jar build\agent\embedded-speedtelly.jar >nul || exit /b 1
 jar cfm CameraAgent-unshaded.jar manifest.mf -C build\agent . || exit /b 1
