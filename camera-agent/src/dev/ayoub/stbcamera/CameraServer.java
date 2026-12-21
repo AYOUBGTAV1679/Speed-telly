@@ -61,6 +61,7 @@ final class CameraServer {
         try {
             if ("PING".equals(cmd) && p.length == 1) return "PONG|1.0";
             if ("STATUS".equals(cmd) && p.length == 1) return GameCamera.status();
+            if ("CORE_STATUS".equals(cmd) && p.length == 1) return GameCamera.embeddedCoreStatus();
             if ("ENABLE".equals(cmd) && p.length == 1) { GameCamera.enable(); return "OK|ENABLED"; }
             if (("DISABLE".equals(cmd) || "STOP".equals(cmd)) && p.length == 1) {
                 GameCamera.disable(); return "OK|DISABLED";
