@@ -1262,7 +1262,7 @@ class Engine(threading.Thread):
                 if self.yaw_ref is None: self.yaw_ref = a[0]
                 ey = self._wrap(self.yaw_ref - a[0]); ep = p_start - a[1]
                 dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0; dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
-                if dx0 or dy0: self.b.mouse_move(dx0, dy0)
+                if dx0 or dy0: self.move_counts(dx0, dy0)
         elif screen_mode:
             s = self.screen_state(max_age=0.8)
             if s:
@@ -1305,7 +1305,7 @@ class Engine(threading.Thread):
             if t >= dur: break
             if not self.b.game_foreground(): break
             dx = int(round(yaw_at(t) * cpd)) + xtrim - sx; dy = int(round((pit_at(t) - p_start) * cpd)) + trim - sy
-            if dx or dy: self.b.mouse_move(dx, dy); sx += dx; sy += dy
+            if dx or dy: self.move_counts(dx, dy); sx += dx; sy += dy
             if vis and not measured and t >= f1:
                 measured = True
                 r = self.pitch_error(p_end)
