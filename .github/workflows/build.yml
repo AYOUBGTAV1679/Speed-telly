@@ -30,48 +30,8 @@ jobs:
       - name: Prepare the standalone Speed Telly core
         shell: pwsh
         run: |
-          $policy = "vendor/speed-telly-src/forge-1.8.9/src/main/java/dev/sprintbridge/client/ServerPolicy.java"
-          $source = Get-Content $policy -Raw
-          $guard = "if (!GuardedConnection.class.isAssignableFrom(connectScreen)) return false;"
-          if (!$source.Contains($guard)) { throw "Expected upstream server-guard check was not found" }
-          $source = $source.Replace($guard, "// Standalone attach occurs after Forge coremod discovery; the pinned host-list digest remains verified.")
-          Set-Content -Path $policy -Value $source -NoNewline
-          $bridge = "vendor/speed-telly-src/forge-1.8.9/src/main/java/dev/sprintbridge/client/SprintBridge.java"
-          $bridgeSource = Get-Content $bridge -Raw
-          $bridgeSource = $bridgeSource.Replace("`r`n", "`n")
-          $field = "    private static boolean missThisSegment, missedClick;"
-          if (!$bridgeSource.Contains($field)) { throw "SprintBridge panic field anchor was not found" }
-          $bridgeSource = $bridgeSource.Replace($field, $field + "`r`n    private static boolean standalonePanic;")
-          $held = @'
-              public static boolean held() {
-                  Minecraft client = Minecraft.getMinecraft();
-                  return runner != null && runner == client.thePlayer && world == client.theWorld && activeWorld(client);
-              }
-          '@
-          $heldReplacement = @'
-              public static void standalonePanic() {
-                  standalonePanic = true;
-                  Minecraft client = Minecraft.getMinecraft();
-                  try { UseClick.release(client); } catch (Throwable ignored) { }
-                  FINISH.reset();
-                  clear();
-                  MovementKeys.update(client);
-              }
-              public static boolean held() {
-                  Minecraft client = Minecraft.getMinecraft();
-                  if (standalonePanic) {
-                      if (activate == null || !activate.isKeyDown()) standalonePanic = false;
-                      else return false;
-                  }
-                  return runner != null && runner == client.thePlayer && world == client.theWorld && activeWorld(client);
-              }
-          '@
-          $held = $held.Replace("`r`n", "`n")
-          $heldReplacement = $heldReplacement.Replace("`r`n", "`n")
-          if (!$bridgeSource.Contains($held)) { throw "SprintBridge held() method anchor was not found" }
-          $updatedBridge = $bridgeSource.Replace($held, $heldReplacement)
-          if ($updatedBridge -eq $bridgeSource) { throw "SprintBridge held() panic patch failed" }
-          Set-Content -Path $bridge -Value $updatedBridge -NoNewline
+          pwsh -NoProfile -File tools/patch_embedded_core.ps1 -Root "vendor/speed-telly-src"
+          if ($LASTEXITCODE -ne 0) { throw "Could not patch the pinned Speed Telly core source" }
           Push-Location "vendor/speed-telly-src/forge-1.8.9"
           .\gradlew.bat build --no-daemon
           if ($LASTEXITCODE -ne 0) { throw "Upstream Forge 1.8.9 core build failed" }
