@@ -67,10 +67,22 @@ jobs:
       - name: Build
         run: |
           python -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --add-data "camera-agent/CameraAgent.jar;camera-agent" --add-data "camera-agent/AttachHelper.jar;camera-agent" speed_telly_bridge.py
+      - name: Package corresponding source and notices
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "dist/source/launcher" | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist/source/camera-agent" | Out-Null
+          Copy-Item "speed_telly_bridge.py","README.md","NOTICE.txt","requirements.txt" "dist/source/launcher/"
+          Copy-Item "tools/patch_embedded_core.ps1","tools/test_camera_agent_integration.py" "dist/source/launcher/"
+          Copy-Item "camera-agent/src","camera-agent/attach","camera-agent/manifest.mf","camera-agent/Build-CameraAgent.bat" "dist/source/camera-agent/" -Recurse -Force
+          Copy-Item "vendor/speed-telly-src" "dist/source/upstream-speed-telly" -Recurse -Force
+          Compress-Archive -Path "dist/source/*" -DestinationPath "dist/SpeedTellyBridge-corresponding-source.zip" -Force
       - uses: actions/upload-artifact@v4
         with:
-          name: SpeedTellyBridge-exe
-          path: dist/SpeedTellyBridge.exe
+          name: SpeedTellyBridge-standalone-package
+          path: |
+            dist/SpeedTellyBridge.exe
+            dist/SpeedTellyBridge-corresponding-source.zip
       - name: "Publish direct-download release (non-destructive, keeps the mod jars already there)"
         if: github.ref == 'refs/heads/main'
         shell: bash
