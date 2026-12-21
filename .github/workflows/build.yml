@@ -56,6 +56,8 @@ jobs:
           if (!(Test-Path "camera-agent\embedded-speedtelly.jar")) { throw "Embedded Speed Telly core missing" }
           $agentEntries = & jar tf "camera-agent\CameraAgent.jar"
           if ($agentEntries -notcontains "embedded-speedtelly.jar") { throw "Core resource is not embedded in CameraAgent.jar" }
+          if ($agentEntries -notcontains "dev/ayoub/stbcamera/asm/ClassReader.class") { throw "Relocated ASM classes are missing from CameraAgent.jar" }
+          if ($agentEntries -contains "org/objectweb/asm/ClassReader.class") { throw "Unrelocated ASM would conflict with Forge's ASM runtime" }
           $coreEntries = & jar tf "camera-agent\embedded-speedtelly.jar"
           if ($coreEntries -notcontains "dev/sprintbridge/client/SpeedTellyForge.class") { throw "Compiled Forge core entry point missing" }
           if ($coreEntries -notcontains "dev/sprintbridge/client/ServerJoinGuard.class") { throw "Original server guard class missing from core" }
@@ -74,7 +76,7 @@ jobs:
           New-Item -ItemType Directory -Force -Path "dist/source/camera-agent" | Out-Null
           Copy-Item "speed_telly_bridge.py","README.md","NOTICE.txt","requirements.txt" "dist/source/launcher/"
           Copy-Item "tools/patch_embedded_core.ps1","tools/test_camera_agent_integration.py" "dist/source/launcher/"
-          Copy-Item "camera-agent/src","camera-agent/attach","camera-agent/manifest.mf","camera-agent/Build-CameraAgent.bat" "dist/source/camera-agent/" -Recurse -Force
+          Copy-Item "camera-agent/src","camera-agent/attach","camera-agent/manifest.mf","camera-agent/Build-CameraAgent.bat","camera-agent/asm-relocation-rules.txt" "dist/source/camera-agent/" -Recurse -Force
           Copy-Item "vendor/speed-telly-src" "dist/source/upstream-speed-telly" -Recurse -Force
           Compress-Archive -Path "dist/source/*" -DestinationPath "dist/SpeedTellyBridge-corresponding-source.zip" -Force
       - uses: actions/upload-artifact@v4
