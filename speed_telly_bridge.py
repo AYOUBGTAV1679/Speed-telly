@@ -124,7 +124,7 @@ class CameraAgentClient:
                     self._sock = socket.create_connection(("127.0.0.1", PORT), timeout=timeout)
                     self._sock.settimeout(timeout)
                     self._file = self._sock.makefile("rwb")
-                self._file.write((command.strip() + "\\n").encode("ascii"))
+                self._file.write((command.strip() + "\n").encode("ascii"))
                 self._file.flush()
                 line = self._file.readline()
                 if not line:
@@ -290,7 +290,7 @@ def main():
 
     def log(message):
         log_box.configure(state="normal")
-        log_box.insert("end", message + "\\n")
+        log_box.insert("end", message + "\n")
         log_box.see("end")
         log_box.configure(state="disabled")
 
