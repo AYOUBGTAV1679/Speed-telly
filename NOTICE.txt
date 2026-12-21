@@ -11,11 +11,13 @@ Original credits:
 
 The embedded Speed Telly code is licensed under GNU GPL version 3 only.
 Its original LICENSE and NOTICE are retained in the embedded JAR. The
-standalone build changes the server-policy readiness check because a coremod
-cannot be registered after Forge's startup scan; the pinned blocked-host digest
-and in-game session check remain in place. The attached Agent dynamically
-loads the embedded client core into an already-running Forge 1.8.9 JVM and does
-not install a Speed Telly JAR in the instance's mods directory.
+standalone build adjusts the server-policy readiness check because a coremod
+cannot be registered after Forge's startup scan. The Agent then retransforms
+both GuiConnecting constructors to restore the original early blocked-host
+rejection, retaining the pinned host digest and in-game session check. If both
+constructor guards cannot be installed, the embedded core refuses to activate.
+The Agent loads the embedded client core into an already-running Forge 1.8.9
+JVM and does not install a Speed Telly JAR in the instance's mods directory.
 
 The surrounding Camera Agent / launcher integration is a separate component.
 Keep this notice and provide the corresponding source and build instructions
