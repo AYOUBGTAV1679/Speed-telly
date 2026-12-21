@@ -66,7 +66,7 @@ assert "afterMouseXYChange" in TRANSFORMER
 assert "d0a73413beb503c942275294a475cc39cfc1e728" in BUILD
 assert "patch_embedded_core.ps1" in BUILD
 assert "camera-agent/embedded-speedtelly.jar" in BUILD
-assert "asm-relocation-rules.txt" in BUILD or "asm-relocation-rules.txt" in AGENT_BUILD
+assert "RelocateAsm.java" in BUILD and "RelocateAsm.java" in AGENT_BUILD
 assert "standalonePanic" in PATCH and "MovementKeys.update(client)" in PATCH
 assert "GuardedConnection.class.isAssignableFrom" in PATCH
 
