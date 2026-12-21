@@ -41,7 +41,12 @@ jobs:
           $field = "    private static boolean missThisSegment, missedClick;"
           if (!$bridgeSource.Contains($field)) { throw "SprintBridge panic field anchor was not found" }
           $bridgeSource = $bridgeSource.Replace($field, $field + "`r`n    private static boolean standalonePanic;")
-          $heldPattern = '(?s)    public static boolean held\(\) \{\r?\n        Minecraft client = Minecraft.getMinecraft\(\);\r?\n        return runner != null && runner == client.thePlayer && world == client.theWorld && activeWorld\(client\);\r?\n    \}'
+          $held = @'
+              public static boolean held() {
+                  Minecraft client = Minecraft.getMinecraft();
+                  return runner != null && runner == client.thePlayer && world == client.theWorld && activeWorld(client);
+              }
+          '@
           $heldReplacement = @'
               public static void standalonePanic() {
                   standalonePanic = true;
@@ -60,7 +65,8 @@ jobs:
                   return runner != null && runner == client.thePlayer && world == client.theWorld && activeWorld(client);
               }
           '@
-          $updatedBridge = [regex]::Replace($bridgeSource, $heldPattern, $heldReplacement.TrimStart(), 1)
+          if (!$bridgeSource.Contains($held)) { throw "SprintBridge held() method anchor was not found" }
+          $updatedBridge = $bridgeSource.Replace($held, $heldReplacement)
           if ($updatedBridge -eq $bridgeSource) { throw "SprintBridge held() panic patch failed" }
           Set-Content -Path $bridge -Value $updatedBridge -NoNewline
           Push-Location "vendor/speed-telly-src/forge-1.8.9"
