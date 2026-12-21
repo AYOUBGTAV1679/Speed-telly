@@ -3,9 +3,9 @@ import java.lang.instrument.Instrumentation;
 /** Dynamically loaded into Minecraft; this is not a Forge mod. */
 public final class CameraAgent {
     private CameraAgent() { }
-    public static void premain(String args, Instrumentation inst) { start(args); }
-    public static void agentmain(String args, Instrumentation inst) { start(args); }
-    private static synchronized void start(String args) {
+    public static void premain(String args, Instrumentation inst) { start(args, inst); }
+    public static void agentmain(String args, Instrumentation inst) { start(args, inst); }
+    private static synchronized void start(String args, Instrumentation inst) {
         int port = 47623;
         if (args != null) for (String item : args.split(",")) {
             String[] pair = item.trim().split("=", 2);
