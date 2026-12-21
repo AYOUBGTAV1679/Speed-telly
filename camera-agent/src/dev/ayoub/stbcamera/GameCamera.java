@@ -102,7 +102,7 @@ public final class GameCamera {
     }
     /** Status of the original Speed Telly 1.7.13 Forge core embedded in this Agent. */
     static String embeddedCoreStatus() {
-        return "CORE|" + coreState.replace('|', '/') .replace('\\n', ' ');
+        return "CORE|" + coreState.replace('|', '/').replace('\\n', ' ').replace('\\r', ' ');
     }
 
     /**
