@@ -10,7 +10,7 @@ import java.lang.instrument.Instrumentation;
  * Reflection-only Minecraft 1.8.9 adapter. Uses the in-game Entity.setAngles
  * application path used by Speed Telly's camera routine, not Windows SendInput.
  */
-final class GameCamera {
+public final class GameCamera {
     private static final AtomicBoolean RUNNING = new AtomicBoolean(false), PENDING = new AtomicBoolean(false);
     private static volatile boolean enabled, targetValid;
     private static volatile double targetYaw, targetPitch, fromYaw, fromPitch;
