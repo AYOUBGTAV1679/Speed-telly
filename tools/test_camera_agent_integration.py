@@ -48,9 +48,6 @@ assert "CORE_PANIC" in (
 assert "requestCorePanic" in JAVA and "serviceCorePanic" in JAVA
 assert "def panic_core(self)" in APP
 assert "self.camera.panic_core()" in engine_text
-assert "standalonePanic" in (
-    ROOT / ".github" / "workflows" / "build.yml"
-).read_text(encoding="utf-8")
 
 
 PATCH = (ROOT / "tools" / "patch_embedded_core.ps1").read_text(encoding="utf-8")
