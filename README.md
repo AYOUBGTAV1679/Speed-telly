@@ -41,7 +41,7 @@ py -3 -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --add-data "c
 
 ## Validation
 
-CI compilation and static integration tests confirm the upstream core and Agent build and that the EXE packaging path is valid. **A live test inside Minecraft 1.8.9 has not yet been completed.** The first runtime check must confirm Attach, CORE ACTIVE, B/V/N, Right Shift, mouse stability, and PANIC recovery in a real Forge client. Do not treat CI success as proof of in-game behavior.
+CI builds verify that the upstream Forge core is embedded in the Agent, the Agent's ASM classes are isolated from Forge's ASM namespace, both server-join guards are installed by the late-attach transformer, and the EXE plus corresponding source archive are packaged. **A live test inside Minecraft 1.8.9 has not yet been completed.** The first runtime check must confirm Attach, CORE ACTIVE, B/V/N, Right Shift, mouse stability, and PANIC recovery in a real Forge client. Do not treat CI success as proof of in-game behavior.
 
 ## Attribution and license
 
