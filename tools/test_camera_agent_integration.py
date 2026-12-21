@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "speed_telly_bridge.py").read_text(encoding="utf-8")
 JAVA = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "GameCamera.java").read_text(encoding="utf-8")
 SERVER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java").read_text(encoding="utf-8")
-TRANSFORMER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "MouseHelperTransformer.java").read_text(encoding="utf-8")
+TRANSFORMER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "MouseHelperTransformer.java").read_text(encoding="utf-8")\nJOIN_GUARD = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "JoinGuardTransformer.java").read_text(encoding="utf-8")
 BUILD = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
 PATCH = (ROOT / "tools" / "patch_embedded_core.ps1").read_text(encoding="utf-8")
 REQUIREMENTS = (ROOT / "requirements.txt").read_text(encoding="utf-8")
@@ -37,6 +37,14 @@ assert "Agent-Class: dev.ayoub.stbcamera.CameraAgent" in (
 assert "embedded-speedtelly.jar" in JAVA
 assert "addURL" in JAVA and "LaunchClassLoader" in JAVA
 assert "SpeedTellyForge" in JAVA and "FMLCommonHandler" in JAVA
+assert "JoinGuardTransformer" in JAVA
+assert "isModifiableClass(connecting)" in JAVA
+assert "retransformClasses(connecting)" in JAVA
+assert "patchedConstructors() != 2" in JAVA
+assert "ServerJoinGuard" in JOIN_GUARD and "GuiConnecting" in JOIN_GUARD
+assert "Expected 2 GuiConnecting guards" in JOIN_GUARD
+assert "ServerJoinGuard" in JOIN_GUARD and '"deny"' in JOIN_GUARD
+
 assert "CORE_STATUS" in SERVER and "CORE_PANIC" in SERVER
 assert "requestCorePanic" in JAVA and "serviceCorePanic" in JAVA
 
