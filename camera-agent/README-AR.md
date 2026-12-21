@@ -1,42 +1,51 @@
-# Camera Agent مستقل لـ Minecraft 1.8.9
+# Camera Agent مستقل — نقل Speed Telly كاملًا
 
-هذا المكوّن ينقل التحكم الفعلي بمنظور الشخص الأول إلى داخل عملية Minecraft عن طريق Java Attach API. لا يُثبّت أي JAR داخل مجلد `mods` ولا يحتاج تشغيل SpeedTelly أثناء الاستخدام.
+هذا البناء لا يكتفي بنقل تدوير الكاميرا. يضمّن كود Speed Telly 1.7.13 الأصلي الخاص بـ Forge 1.8.9 داخل `CameraAgent.jar`، ثم يحمّله ديناميكيًا إلى LaunchClassLoader بعد تشغيل Forge. **لا يضع Speed Telly JAR داخل مجلد mods**.
 
-## ما الذي تم نقله؟
+## الوظائف المنقولة
 
-1. **تطبيق دوران الكاميرا من SpeedTelly**: حساب فرق yaw/pitch ثم استدعاء مسار `Entity.setAngles` بمقياس 0.15 درجة، كما في `SprintBridge.applyLook()`.
-2. **مزامنة اتجاه الرأس**: تحديث `rotationYawHead` و`prevRotationYawHead` حتى يتطابق اتجاه النظر ومسار تحديد البلوك.
-3. **منع تعارض الماوس**: Java Agent يعيد تحويل `MouseHelper.mouseXYChange()` وقت التشغيل، ويضيف callback بعد قراءة الماوس مباشرة. عند امتلاك البرنامج للكاميرا، يصفّر callback قيم `deltaX/deltaY` بعد أن يقرأها Minecraft؛ وهذا ينقل سلوك `ControlledMouse` دون استبدال MouseHelper بمود.
-4. **خيوط اللعبة**: أوامر الكاميرا تُجدول على خيط Minecraft الرئيسي، وليس على خيط واجهة EXE.
+يُبنى المكوّن من المصدر الرسمي المثبّت على commit:
+`d0a73413beb503c942275294a475cc39cfc1e728`
 
-## أوامر الاتصال
+ويحتوي على منطق المود الأصلي، بما فيه:
+- B لبدء التسلسل، V للـ Gain / 5BF والسرعة المضافة، وN للـ flats، وتبديل اتجاه الدوران.
+- مسارات الكاميرا الفعلية، yaw/pitch، منحنيات السرعة والتنعيم، والتوقيت على مستوى tick/frame.
+- توقيت ضغطات الاستخدام (click cadence) والتحقق من الوجه عبر raycast.
+- تخطيط وضع البلوكات، توقع الهبوط، rebound، 4BF و5BF والسرعات والـ flats.
+- أنظمة Clutch-HH، والتبديل بين Side/Center، خيارات Offsets، presets وواجهة الإعدادات الأصلية.
+- التحكم بمفاتيح الحركة داخل نافذة اللعبة، مع استعادة المفاتيح عند نهاية التسلسل.
+- سلوك ControlledMouse الأصلي لمنع حركة الماوس من منافسة دوران الكاميرا أثناء عمل المود.
 
-يستمع Agent فقط على `127.0.0.1:47623`، ويقبل أوامر TCP متتابعة على الاتصال نفسه:
+## التشغيل
 
-- `PING`
-- `STATUS`
-- `ENABLE` / `DISABLE`
-- `ROTATE <yawDegrees> <pitchDegrees>`
-- `LOOK <absoluteYaw> <absolutePitch>`
-- `TURN <absoluteYaw> <absolutePitch> <durationMs>`
+1. افتح Minecraft 1.8.9 مع Forge 11.15.1.2318.
+2. ادخل عالمًا أولًا.
+3. شغّل EXE واضغط Attach Camera.
+4. انتظر ظهور `Native Speed Telly core is active`.
+5. استخدم B وV وN وRight Shift من داخل اللعبة كما في المود الأصلي.
 
-## البناء والتشغيل
+المتطلب الأساسي هو Forge 1.8.9؛ هذا ليس دعمًا لـ Vanilla أو Fabric. يحتاج الإرفاق الديناميكي إلى Java Attach API، وأن يعمل EXE واللعبة بحساب Windows نفسه.
 
-شغّل `Build-CameraAgent.bat` باستخدام JDK 17 أو أحدث. يقوم السكربت بتنزيل ASM ودمجه داخل `CameraAgent.jar`، ثم يبني `AttachHelper.jar`. ملفا JAR يضمهما GitHub Actions إلى EXE؛ ولا يوضع أي منهما داخل مجلد `mods`.
+## البنية
 
-يحتاج الإرفاق الديناميكي إلى Java Attach API متاحة، وأن يعمل البرنامج واللعبة تحت حساب Windows نفسه. بعض اللانشرات/JVMs قد تمنع الإرفاق؛ في هذه الحالة يرفض التطبيق البدء ولا يرجع إلى تحريك ماوس Windows.
+- `CameraAgent.jar`: إرفاق ديناميكي، مراقبة حالة اللاعب، وتحكم الكاميرا.
+- `embedded-speedtelly.jar`: نسخة مبنية من مصدر Speed Telly الأصلي، مع تعديل محدود في readiness check لأن coremod لا يمكن تسجيله بعد بدء Forge. تظل قائمة الخوادم المحظورة والتحقق من digest وفحص الجلسة داخل اللعبة موجودة.
+- `AttachHelper.jar`: يرفق Agent بعملية Minecraft.
 
-## التحقق المطلوب
+لا يتم وضع أي ملف من هذه الملفات في مجلد `mods`. يحمّل Agent النواة الأصلية من داخل حزمته ويسجل مستمعي Forge/FML وقت التشغيل.
 
-نجاح تجميع Agent لا يثبت توافقه مع كل Launcher. يجب التحقق فعلياً في Minecraft 1.8.9 من:
-- إرفاق Agent بعد دخول العالم.
-- ظهور حالة الكاميرا في التطبيق.
-- دوران Yaw/Pitch دون تحريك مؤشر سطح المكتب.
-- عدم تأثير حركة الماوس الفعلية أثناء تملك Agent للكاميرا.
-- استعادة التحكم الطبيعي بعد ترك B أو PANIC.
+## التحقق
 
-التحقق داخل عميل حقيقي لم يكتمل بعد. اختبر أولاً في عالم Singleplayer خاص.
+نجاح البناء لا يثبت التشغيل الحي. يجب التحقق داخل Forge 1.8.9 من:
+- ظهور حالة CORE ACTIVE.
+- عمل B/V/N وواجهة Right Shift الأصلية.
+- تطابق حركة الكاميرا والـ placements مع سلوك المود.
+- ثبات مؤشر سطح المكتب وعدم تجمد الماوس.
+- تحرير مفاتيح الحركة عند ترك B أو استخدام PANIC.
 
-## المصدر والترخيص
+استخدم عالم Singleplayer خاصًا للاختبار الأول. لم يتم بعد إثبات كل ذلك في عميل Minecraft حقيقي.
 
-يستفيد هذا الجزء من منطق Speed Telly، خصوصاً `SprintBridge.applyLook()` و`ControlledMouse`. راجع إشعار النسب `NOTICE.txt` والترخيص `trace-mod/LICENSE`.
+## النسب والترخيص
+
+المكوّن الأصلي من Speed Telly من تطوير DanielAtias، مع Playtester: GriGlow وSecurity guardian: aliaggah. كود Speed Telly الأصلي مرخّص تحت GPL-3.0-only. راجع `NOTICE.txt` والترخيص المرفق داخل JAR.
+
