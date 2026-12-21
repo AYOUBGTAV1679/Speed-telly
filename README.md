@@ -20,7 +20,7 @@ The runtime loader adds the embedded JAR to Forge's LaunchClassLoader and manual
 
 ## Safety / recovery
 
-Use a private single-player world for initial testing. The core owns Minecraft's movement bindings and camera while a sequence is active; release B or use the original game's stop/release behavior to relinquish control. The external app's PANIC / End path releases its own inputs and disables the separate camera Agent. The original in-game core also retains its per-tick session checks.
+Use a private single-player world for initial testing. The core owns Minecraft's movement bindings and camera while a sequence is active; release B or use the original game's stop/release behavior to relinquish control. The external app's PANIC / End path also requests the embedded core's main-thread emergency stop, releases its owned movement/use inputs, and waits for B to be released before another sequence can start. The original in-game core also retains its per-tick session checks.
 
 The EXE does not move the Windows desktop cursor. Camera motion is applied inside Minecraft; the original core's ControlledMouse wrapper suppresses game mouse deltas while it owns the view.
 
