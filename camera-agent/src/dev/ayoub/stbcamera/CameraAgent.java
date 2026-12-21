@@ -12,6 +12,20 @@ public final class CameraAgent {
             if (pair.length == 2 && "port".equalsIgnoreCase(pair[0]))
                 try { port = Integer.parseInt(pair[1]); } catch (NumberFormatException ignored) { }
         }
-        CameraServer.start(port, inst);
+        System.clearProperty("stbcamera.error");
+        try {
+            boolean minecraft = false;
+            for (Class<?> c : inst.getAllLoadedClasses())
+                if ("net.minecraft.client.Minecraft".equals(c.getName())) { minecraft = true; break; }
+            if (!minecraft) throw new IllegalStateException(
+                    "This JVM has no net.minecraft.client.Minecraft class. It is not Minecraft Forge, or Forge is still loading.");
+            CameraServer.start(port, inst);
+        } catch (Exception ex) {
+            String why = ex instanceof java.net.BindException
+                    ? "Port " + port + " is already in use (another attached Minecraft?). Close it and retry."
+                    : String.valueOf(ex.getMessage());
+            System.setProperty("stbcamera.error", why);
+            throw new IllegalStateException(why, ex);
+        }
     }
 }

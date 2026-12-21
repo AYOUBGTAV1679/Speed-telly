@@ -40,6 +40,18 @@ jobs:
           Pop-Location
           Copy-Item "vendor/speed-telly-src/forge-1.8.9/$core" "camera-agent/embedded-speedtelly.jar" -Force
           if (!(Test-Path "camera-agent/embedded-speedtelly.jar")) { throw "Embedded core copy failed" }
+      - name: 32-bit Java 8 (test target)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "8"
+          architecture: x86
+      - name: 32-bit JDK 17 (bundled attach runtime for 32-bit Minecraft)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          architecture: x86
       - name: Switch to JDK 17 for the Attach Agent
         uses: actions/setup-java@v4
         with:
@@ -61,21 +73,41 @@ jobs:
           $coreEntries = & jar tf "camera-agent\embedded-speedtelly.jar"
           if ($coreEntries -notcontains "dev/sprintbridge/client/SpeedTellyForge.class") { throw "Compiled Forge core entry point missing" }
           if ($coreEntries -notcontains "dev/sprintbridge/client/ServerJoinGuard.class") { throw "Original server guard class missing from core" }
+      - name: Bundle minimal attach runtimes (users need no JDK)
+        shell: pwsh
+        run: |
+          foreach ($arch in "X64","X86") {
+            $jdk = [Environment]::GetEnvironmentVariable("JAVA_HOME_17_$arch")
+            & "$jdk\bin\jlink.exe" --module-path "$jdk\jmods" --add-modules java.base,jdk.attach --strip-debug --no-header-files --no-man-pages --output "camera-agent\runtime-$($arch.ToLower())"
+            if ($LASTEXITCODE -ne 0) { throw "jlink failed for $arch" }
+          }
       - name: Test launcher and native integration
+        shell: cmd
         run: |
           python -m pip install pyinstaller
-          python -m py_compile speed_telly_bridge.py tools/test_camera_agent_integration.py
+          python -m py_compile speed_telly_bridge.py jvm_discovery.py tools/test_agent_live.py
           python tools/test_camera_agent_integration.py
+          if errorlevel 1 exit /b 1
+          python tools/test_jvm_discovery.py
+          if errorlevel 1 exit /b 1
+          set TARGET_JAVA=%JAVA_HOME_8_X64%\bin\java.exe
+          set TARGET_ARCH=x64
+          python tools/test_agent_live.py
+          if errorlevel 1 exit /b 1
+          set TARGET_JAVA=%JAVA_HOME_8_X86%\bin\java.exe
+          set TARGET_ARCH=x86
+          python tools/test_agent_live.py
+          if errorlevel 1 exit /b 1
       - name: Build
         run: |
-          python -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --add-data "camera-agent/CameraAgent.jar;camera-agent" --add-data "camera-agent/AttachHelper.jar;camera-agent" speed_telly_bridge.py
+          python -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --add-data "camera-agent/CameraAgent.jar;camera-agent" --add-data "camera-agent/AttachHelper.jar;camera-agent" --add-data "camera-agent/runtime-x64;camera-agent/runtime-x64" --add-data "camera-agent/runtime-x86;camera-agent/runtime-x86" speed_telly_bridge.py
       - name: Package corresponding source and notices
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path "dist/source/launcher" | Out-Null
           New-Item -ItemType Directory -Force -Path "dist/source/camera-agent" | Out-Null
-          Copy-Item "speed_telly_bridge.py","README.md","NOTICE.txt","requirements.txt" "dist/source/launcher/"
-          Copy-Item "tools/patch_embedded_core.ps1","tools/test_camera_agent_integration.py" "dist/source/launcher/"
+          Copy-Item "speed_telly_bridge.py","jvm_discovery.py","README.md","NOTICE.txt","requirements.txt" "dist/source/launcher/"
+          Copy-Item "tools/patch_embedded_core.ps1","tools/test_camera_agent_integration.py","tools/test_jvm_discovery.py","tools/test_agent_live.py","tools/fake_forge" "dist/source/launcher/"
           Copy-Item "camera-agent/src","camera-agent/attach","camera-agent/manifest.mf","camera-agent/Build-CameraAgent.bat","camera-agent/RelocateAsm.java" "dist/source/camera-agent/" -Recurse -Force
           Copy-Item "vendor/speed-telly-src" "dist/source/upstream-speed-telly" -Recurse -Force
           Compress-Archive -Path "dist/source/*" -DestinationPath "dist/SpeedTellyBridge-corresponding-source.zip" -Force

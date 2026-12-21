@@ -15,12 +15,15 @@ final class CameraServer {
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private CameraServer() { }
 
-    static void start(final int port, Instrumentation instrumentation) {
-        if (!STARTED.compareAndSet(false, true)) return;
+    static synchronized void start(final int port, Instrumentation instrumentation) throws java.io.IOException {
+        if (STARTED.get()) return;
+        // Bind on the caller's thread so a failure reaches the EXE as a failed attach.
+        final ServerSocket server = new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"));
+        STARTED.set(true);
         GameCamera.start(instrumentation);
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
-                try (ServerSocket server = new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"))) {
+                try (ServerSocket owned = server) {
                     while (true) {
                         final Socket client = server.accept();
                         Thread h = new Thread(new Runnable() {
@@ -41,6 +44,7 @@ final class CameraServer {
 
     /** Keep the connection open: the EXE reuses one TCP socket to avoid per-frame handshakes. */
     private static void handle(Socket socket) {
+        boolean controlling = false;
         try (Socket s = socket;
              BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
              PrintWriter out = new PrintWriter(new java.io.OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true)) {
@@ -48,10 +52,17 @@ final class CameraServer {
             String line;
             while ((line = in.readLine()) != null) {
                 if (line.length() > 256) { out.println("ERR|BAD_REQUEST"); continue; }
-                out.println(dispatch(line));
+                if (line.endsWith("HTTP/1.1")) break; // refuse browser requests
+                String reply = dispatch(line);
+                if (reply.matches("OK\\|(ENABLED|ROTATE|LOOK|TURN)")) controlling = true;
+                out.println(reply);
                 if (out.checkError()) break;
             }
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+        } finally {
+            // A crashed or closed controller must never leave the camera held.
+            if (controlling) GameCamera.disable();
+        }
     }
 
     private static String dispatch(String line) {
@@ -61,8 +72,9 @@ final class CameraServer {
         try {
             if ("PING".equals(cmd) && p.length == 1) return "PONG|1.0";
             if ("STATUS".equals(cmd) && p.length == 1) return GameCamera.status();
+            if ("STATE".equals(cmd) && p.length == 1) return GameCamera.state();
             if ("CORE_STATUS".equals(cmd) && p.length == 1) return GameCamera.embeddedCoreStatus();
-            if ("CORE_PANIC".equals(cmd) && p.length == 1) { GameCamera.requestCorePanic(); return "OK|CORE_PANIC_QUEUED"; }
+            if ("CORE_PANIC".equals(cmd) && p.length == 1) { GameCamera.disable(); GameCamera.requestCorePanic(); return "OK|CORE_PANIC_QUEUED"; }
             if ("ENABLE".equals(cmd) && p.length == 1) { GameCamera.enable(); return "OK|ENABLED"; }
             if (("DISABLE".equals(cmd) || "STOP".equals(cmd)) && p.length == 1) {
                 GameCamera.disable(); return "OK|DISABLED";

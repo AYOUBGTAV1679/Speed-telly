@@ -10,16 +10,18 @@ The EXE itself only attaches, shows status, and requests an emergency stop.
 """
 from __future__ import annotations
 
-import glob
+import hashlib
 import os
 import queue
-import re
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+
+import jvm_discovery
 
 APP_NAME = "SPEED TELLY BRIDGE — Standalone Launcher"
 PORT = 47623
@@ -36,73 +38,75 @@ class CameraAgentClient:
         self._sock = None
         self._file = None
         self._lock = threading.RLock()
-        self.java = None
         self.last_error = "Camera Agent is not attached"
 
     @staticmethod
     def _no_window():
         return getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-    def _java_candidates(self):
-        found = []
+    @staticmethod
+    def _java(arch):
+        """The bundled runtime matching the target's bitness; a system JDK only for source runs."""
+        root = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        folder = "runtime-x86" if arch == "x86" else "runtime-x64"
+        bundled = os.path.join(root, "camera-agent", folder, "bin", "java.exe")
+        if os.path.isfile(bundled):
+            return bundled
+        if getattr(sys, "frozen", False):
+            raise RuntimeError("The EXE is missing its bundled %s Java runtime" % folder)
         home = os.environ.get("JAVA_HOME")
-        if home:
-            candidate = os.path.join(home, "bin", "java.exe")
-            if os.path.isfile(candidate):
-                found.append(candidate)
-        path_java = shutil.which("java.exe") or shutil.which("java")
-        if path_java:
-            found.append(path_java)
-        for base in (os.environ.get("ProgramFiles", r"C:\Program Files"),
-                     os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
-            for pattern in ("Eclipse Adoptium/*/bin/java.exe", "Java/jdk*/bin/java.exe",
-                            "Microsoft/jdk*/bin/java.exe", "Zulu/*/bin/java.exe"):
-                found.extend(p for p in glob.glob(os.path.join(base, pattern))
-                             if os.path.isfile(p))
-        return list(dict.fromkeys(found))
+        local = os.path.join(home, "bin", "java.exe" if os.name == "nt" else "java") if home else ""
+        java = local if os.path.isfile(local) else shutil.which("java")
+        if not java:
+            raise RuntimeError("Set JAVA_HOME to a JDK")
+        return java
 
-    def _run_helper(self, args, timeout=10):
+    def _run_helper(self, arch, args, timeout=15):
         helper = _camera_resource("AttachHelper.jar")
         if not os.path.isfile(helper):
             raise RuntimeError("AttachHelper.jar is missing from the EXE package")
-        errors = []
-        for java in ([self.java] if self.java else self._java_candidates()):
-            if not java:
-                continue
-            try:
-                version = subprocess.run(
-                    [java, "-version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    text=True, timeout=4, creationflags=self._no_window()
-                )
-                text_version = version.stderr or version.stdout or ""
-                match = re.search(r'version "(?:1\\.)?(\\d+)', text_version)
-                major = int(match.group(1)) if match else 8
-                command = [java]
-                classpath = helper
-                if major >= 9:
-                    command += ["--add-modules", "jdk.attach"]
-                else:
-                    jdk_home = os.path.dirname(os.path.dirname(java))
-                    tools_jar = os.path.join(jdk_home, "lib", "tools.jar")
-                    if os.path.isfile(tools_jar):
-                        classpath += os.pathsep + tools_jar
-                command += ["-cp", classpath,
-                            "dev.ayoub.stbcamera.attach.AttachHelper"] + list(args)
-                process = subprocess.run(
-                    command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                    text=True, timeout=timeout, creationflags=self._no_window()
-                )
-                if process.returncode == 0:
-                    self.java = java
-                    return (process.stdout or "").strip()
-                errors.append("%s: %s" % (
-                    java, (process.stderr or process.stdout or "Attach helper failed").strip()
-                ))
-                self.java = None
-            except Exception as exc:
-                errors.append("%s: %s" % (java, exc))
-        raise RuntimeError(" | ".join(errors[-3:]) or
-                           "A JDK with Java Attach API is required. Set JAVA_HOME to a JDK.")
+        command = [self._java(arch), "-Dfile.encoding=UTF-8", "--add-modules", "jdk.attach", "-cp", helper,
+                   "dev.ayoub.stbcamera.attach.AttachHelper"] + list(args)
+        try:
+            done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=timeout,
+                                  creationflags=self._no_window())
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Java Attach timed out. Is Minecraft frozen or still starting?")
+        out = done.stdout.decode("utf-8", "replace").strip()
+        if done.returncode:
+            err = done.stderr.decode("utf-8", "replace").strip()
+            hint = ""
+            if "AttachNotSupportedException" in err or "IOException" in err:
+                hint = (" Check that Minecraft runs as the same Windows user, at the same Administrator "
+                        "level, without -XX:+DisableAttachMechanism.")
+            raise RuntimeError((err or out or "Attach helper failed") + hint)
+        return out
+
+    def probe(self, candidate):
+        output = self._run_helper(candidate.arch, ["probe", str(candidate.pid)])
+        return dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+
+    @staticmethod
+    def _stable_agent():
+        """Copy the agent out of PyInstaller's temp folder: the game keeps the JAR open."""
+        source = _camera_resource("CameraAgent.jar")
+        if not os.path.isfile(source):
+            raise RuntimeError("CameraAgent.jar is missing from the EXE package")
+        with open(source, "rb") as handle:
+            data = handle.read()
+        base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+        folder = os.path.join(base, "SpeedTellyBridge")
+        os.makedirs(folder, exist_ok=True)
+        target = os.path.join(folder, "agent-%s.jar" % hashlib.sha256(data).hexdigest()[:16])
+        if not os.path.isfile(target) or os.path.getsize(target) != len(data):
+            with open(target, "wb") as handle:
+                handle.write(data)
+        if os.name == "nt" and not target.isascii():  # Java 8 attach can mangle non-ASCII paths
+            import ctypes
+            short = ctypes.create_unicode_buffer(1024)
+            if ctypes.windll.kernel32.GetShortPathNameW(target, short, 1024):
+                target = short.value
+        return target
 
     def _close_socket(self):
         try:
@@ -162,45 +166,38 @@ class CameraAgentClient:
             self.last_error = "Invalid Camera Agent status: " + raw
             return None
 
-    def attach(self):
-        if self.connected():
-            return "Camera Agent is already attached."
-        agent = _camera_resource("CameraAgent.jar")
-        if not os.path.isfile(agent):
-            raise RuntimeError("CameraAgent.jar is missing from the EXE package")
-        output = self._run_helper(["list"], timeout=10)
-        candidates = []
-        for line in output.splitlines():
-            parts = line.split("|", 1)
-            if len(parts) != 2:
-                continue
-            pid, display_name = parts
-            name = display_name.lower()
-            score = sum(weight for token, weight in (
-                ("net.minecraft", 5), ("launchwrapper", 5), ("minecraft", 4),
-                ("lunar", 3), ("moonsworth", 3), ("clientmain", 2)
-            ) if token in name)
-            if score:
-                candidates.append((score, pid, display_name))
-        if not candidates:
-            raise RuntimeError(
-                "No Minecraft Java process found. Start Minecraft 1.8.9 + Forge and enter a world."
-            )
-        candidates.sort(reverse=True)
-        _score, pid, display_name = candidates[0]
-        result = self._run_helper(["attach", pid, agent], timeout=15)
+    def state(self):
+        raw = self._request("STATE", 0.6)
+        if not raw or not raw.startswith("STATE|"):
+            return None
+        return dict(part.split("=", 1) for part in raw.split("|")[1:] if "=" in part)
+
+    def disable(self):
+        """Release the agent camera and the embedded core's held inputs."""
+        first = self._request("DISABLE", 0.5)
+        return self.panic_core() and bool(first and first.startswith("OK|"))
+
+    def attach(self, candidate):
+        if candidate.attach_disabled:
+            raise RuntimeError("This launcher starts Java with -XX:+DisableAttachMechanism. "
+                               "Remove it from the JVM arguments and restart Minecraft.")
+        current = self.state()
+        if current:
+            if current.get("pid") == str(candidate.pid):
+                return "Already attached to PID %d." % candidate.pid
+            raise RuntimeError("Port %d belongs to another attached Minecraft (PID %s). Close it first."
+                               % (PORT, current.get("pid")))
+        result = self._run_helper(candidate.arch, ["attach", str(candidate.pid), self._stable_agent()], 25)
         if "ATTACHED|" not in result:
             raise RuntimeError(result or "Attach helper did not confirm injection")
-        deadline = time.monotonic() + 15.0
+        deadline = time.monotonic() + 10.0
         while time.monotonic() < deadline:
-            if self.connected():
-                self.last_error = "connected"
-                return "Camera Agent attached to PID %s (%s)." % (pid, display_name[:90])
+            current = self.state()
+            if current and current.get("pid") == str(candidate.pid):
+                return "Agent running inside PID %d. Core starts once you are in a world." % candidate.pid
             time.sleep(0.2)
-        raise RuntimeError(
-            "Agent injection was reported, but 127.0.0.1:%d did not answer. "
-            "Check that you entered a Forge 1.8.9 world and that Java Attach is allowed." % PORT
-        )
+        raise RuntimeError("The JVM accepted the agent, but it did not answer on 127.0.0.1:%d. "
+                           "If an older version was attached, restart Minecraft." % PORT)
 
     def panic_core(self):
         raw = self._request("CORE_PANIC", 0.6)
@@ -225,7 +222,6 @@ def main():
     client = CameraAgentClient()
     state = {
         "core": None,
-        "agent": False,
         "attaching": False,
         "closing": False,
         "poll_thread": None,
@@ -242,8 +238,8 @@ def main():
     root = tk.Tk()
     root.title(APP_NAME)
     root.configure(bg=BG)
-    root.geometry("700x540")
-    root.minsize(620, 480)
+    root.geometry("760x840")
+    root.minsize(640, 700)
 
     style = ttk.Style()
     style.theme_use("clam")
@@ -259,31 +255,58 @@ def main():
              bg=BG, fg=ACCENT, font=("Segoe UI", 10, "bold")).pack(pady=(0, 12))
 
     note = (
-        "Minecraft 1.8.9 + Forge 11.15.1.2318 is required. Open the game and enter a world, "
-        "then attach. The original in-game B / V / N controls, camera paths, block placement "
+        "Minecraft 1.8.9 + Forge 11.15.1.2318 is required. Select your game and attach; "
+        "the core starts when you enter a world. The original in-game B / V / N controls, camera paths, block placement "
         "logic and Right Shift settings screen are used."
     )
     tk.Label(root, text=note, bg=BG, fg=WARNING, wraplength=650,
              justify="center").pack(padx=18, pady=(0, 12))
 
-    status_box = tk.Frame(root, bg=PANEL, padx=14, pady=12)
-    status_box.pack(fill="x", padx=16, pady=6)
-    agent_label = tk.Label(status_box, text="Agent: not attached", bg=PANEL,
-                           fg=WARNING, font=("Segoe UI", 11, "bold"), anchor="w")
-    agent_label.pack(fill="x")
-    core_label = tk.Label(status_box, text="Speed Telly core: waiting", bg=PANEL,
-                          fg=WARNING, font=("Segoe UI", 11, "bold"), anchor="w")
-    core_label.pack(fill="x", pady=(5, 0))
+    picker = ttk.LabelFrame(root, text="Minecraft windows / processes")
+    picker.pack(fill="x", padx=16, pady=4)
+    columns = (("title", "Window title", 230), ("pid", "PID", 60), ("arch", "Arch", 45),
+               ("java", "Java", 80), ("mc", "MC", 50), ("status", "Detection", 100))
+    tree = ttk.Treeview(picker, columns=[c[0] for c in columns], show="headings", height=3,
+                        selectmode="browse")
+    for key, heading, width in columns:
+        tree.heading(key, text=heading)
+        tree.column(key, width=width, stretch=key == "title")
+    tree.pack(fill="x", padx=6, pady=(6, 2))
+    path_label = tk.Label(picker, text="Java path: —", bg=BG, fg=FG, font=("Consolas", 8),
+                          anchor="w", justify="left", wraplength=690)
+    path_label.pack(fill="x", padx=6, pady=(0, 4))
+    found = {}
+
+    def show_path(_event=None):
+        picked = tree.selection()
+        c = found.get(int(picked[0])) if picked else None
+        path_label.configure(text="Java path: %s\nEvidence: %s" % (c.exe, c.reason or "none") if c else "Java path: —")
+
+    tree.bind("<<TreeviewSelect>>", show_path)
+
+    status_box = tk.Frame(root, bg=PANEL, padx=14, pady=8)
+    status_box.pack(fill="x", padx=16, pady=4)
+    rows = {}
+    for key, label in (("jvm", "Minecraft process"), ("agent", "Agent attached"), ("server", "Camera server"),
+                       ("core_loaded", "Core loaded"), ("core_init", "Core initialized"),
+                       ("player", "Player / world"), ("control", "Camera control"), ("core", "Core state")):
+        rows[key] = (label, tk.Label(status_box, text=label + ": —", bg=PANEL, fg=WARNING,
+                                     font=("Segoe UI", 9, "bold"), anchor="w", justify="left", wraplength=690))
+        rows[key][1].pack(fill="x")
     telemetry_label = tk.Label(status_box, text="Player: —", bg=PANEL, fg=FG,
-                                font=("Consolas", 9), anchor="w")
-    telemetry_label.pack(fill="x", pady=(7, 0))
+                               font=("Consolas", 9), anchor="w")
+    telemetry_label.pack(fill="x", pady=(4, 0))
+
+    def set_row(key, value, good):
+        label, widget = rows[key]
+        widget.configure(text="%s: %s" % (label, value), fg=GREEN if good else WARNING)
 
     controls = tk.Frame(root, bg=BG)
     controls.pack(fill="x", padx=16, pady=10)
 
     log_frame = ttk.LabelFrame(root, text="Activity")
     log_frame.pack(fill="both", expand=True, padx=16, pady=(4, 10))
-    log_box = tk.Text(log_frame, height=12, bg=PANEL, fg=FG, bd=0,
+    log_box = tk.Text(log_frame, height=5, bg=PANEL, fg=FG, bd=0,
                       font=("Consolas", 9), wrap="word", padx=10, pady=8,
                       state="disabled")
     log_box.pack(fill="both", expand=True, padx=6, pady=6)
@@ -294,21 +317,49 @@ def main():
         log_box.see("end")
         log_box.configure(state="disabled")
 
-    def attach_worker():
+    def scan():
+        candidates = jvm_discovery.discover()
+        for c in candidates:
+            if c.status in (jvm_discovery.VERIFIED, jvm_discovery.PROBABLE) and not c.attach_disabled:
+                try:
+                    info = client.probe(c)
+                    c.java_version = info.get("java.version", "")
+                    main_class = info.get("main", "")
+                    if main_class.startswith(("net.minecraft.", "cpw.mods.")):
+                        c.status = jvm_discovery.VERIFIED
+                        c.reason += ", JVM main class " + main_class
+                except Exception as exc:
+                    c.reason += ", probe failed: " + str(exc)
+        messages.put(("PROCESSES", candidates))
+        return candidates
+
+    def work(selected, do_attach):
         try:
-            messages.put(("LOG", client.attach()))
+            candidates = scan()
+            if do_attach:
+                target = jvm_discovery.choose(candidates, selected)
+                messages.put(("LOG", client.attach(target)))
         except Exception as exc:
-            messages.put(("LOG", "Attach failed: " + str(exc)))
+            messages.put(("LOG", ("Attach failed: " if do_attach else "Refresh failed: ") + str(exc)))
         finally:
             messages.put(("ATTACH_DONE",))
 
-    def attach():
+    def start(do_attach):
         if state["attaching"]:
             return
         state["attaching"] = True
         attach_button.configure(state="disabled")
-        log("Looking for the Minecraft / Forge Java process…")
-        threading.Thread(target=attach_worker, name="SpeedTellyAttach", daemon=True).start()
+        refresh_button.configure(state="disabled")
+        picked = tree.selection()
+        selected = int(picked[0]) if picked else None
+        threading.Thread(target=work, args=(selected, do_attach), name="SpeedTellyAttach", daemon=True).start()
+
+    def disable_worker():
+        messages.put(("LOG", "Control disabled; inputs released." if client.disable()
+                      else "DISABLE failed: Agent is not connected."))
+
+    def disable():
+        threading.Thread(target=disable_worker, name="SpeedTellyDisable", daemon=True).start()
 
     def panic_worker():
         ok = client.panic_core()
@@ -318,8 +369,11 @@ def main():
     def panic():
         threading.Thread(target=panic_worker, name="SpeedTellyPanic", daemon=True).start()
 
-    attach_button = ttk.Button(controls, text="Attach to Minecraft", command=attach)
+    refresh_button = ttk.Button(controls, text="Refresh", command=lambda: start(False))
+    refresh_button.pack(side="left", padx=(0, 8))
+    attach_button = ttk.Button(controls, text="Attach to Minecraft", command=lambda: start(True))
     attach_button.pack(side="left", padx=(0, 8))
+    ttk.Button(controls, text="DISABLE", command=disable).pack(side="left", padx=(0, 8))
     ttk.Button(controls, text="PANIC — Emergency Stop", command=panic).pack(side="left")
 
     footer = (
@@ -331,13 +385,8 @@ def main():
 
     def status_worker():
         while not state["closing"]:
-            alive = client.connected()
-            if alive:
-                core = client.core_status()
-                telemetry = client.status()
-                messages.put(("STATE", True, core, telemetry))
-            else:
-                messages.put(("STATE", False, None, None))
+            current = client.state()
+            messages.put(("STATE", current, client.status() if current else None))
             time.sleep(0.6)
 
     def poll():
@@ -351,44 +400,44 @@ def main():
             if item[0] == "ATTACH_DONE":
                 state["attaching"] = False
                 attach_button.configure(state="normal")
+                refresh_button.configure(state="normal")
             elif item[0] == "LOG":
                 log(item[1])
+            elif item[0] == "PROCESSES":
+                previous = tree.selection()
+                tree.delete(*tree.get_children())
+                found.clear()
+                for c in item[1]:
+                    found[c.pid] = c
+                    tree.insert("", "end", iid=str(c.pid), values=(
+                        c.title or "(no window)", c.pid, c.arch, c.java_version or "?", c.mc_version or "?", c.status))
+                good = [c for c in item[1] if c.status == jvm_discovery.VERIFIED]
+                if previous and int(previous[0]) in found:
+                    tree.selection_set(previous[0])
+                elif len(good) == 1:
+                    tree.selection_set(str(good[0].pid))
+                show_path()
+                set_row("jvm", "detected" if good else "not verified", bool(good))
+                log("Found %d Java process(es), %d verified as Minecraft." % (len(item[1]), len(good)))
             elif item[0] == "STATE":
-                _kind, alive, core, telemetry = item
-                state["agent"] = alive
-                if alive:
-                    agent_label.configure(text="Agent: attached to Minecraft", fg=GREEN)
-                    core_state = core[0] if core else "DISCONNECTED"
-                    if core_state == "ACTIVE":
-                        core_label.configure(text="Speed Telly core: ACTIVE", fg=GREEN)
-                    elif core_state.startswith(("ERROR", "PANIC_ERROR")):
-                        core_label.configure(text="Speed Telly core: " + core_state, fg=RED)
-                    else:
-                        detail = core[1] if core else ""
-                        label = core_state.replace("_", " ").lower()
-                        core_label.configure(text="Speed Telly core: " + label, fg=WARNING)
-                        if detail and core_state.startswith("ERROR"):
-                            log("Core: " + detail)
-                    if telemetry:
-                        telemetry_label.configure(
-                            text="Player  X={:.2f}  Y={:.2f}  Z={:.2f}   Yaw={:.1f}°  Pitch={:.1f}°".format(
-                                telemetry["x"], telemetry["y"], telemetry["z"],
-                                telemetry["yaw"], telemetry["pitch"]
-                            )
-                        )
-                    else:
-                        telemetry_label.configure(text="Player: waiting for world")
-                    if core_state != state["core"]:
-                        state["core"] = core_state
-                        if core_state == "ACTIVE":
-                            log("Native Speed Telly 1.7.13 loaded. Original in-game controls are ready.")
-                        elif core_state.startswith("ERROR"):
-                            log("Native core error: " + (core[1] if core else core_state))
-                else:
-                    agent_label.configure(text="Agent: not attached", fg=WARNING)
-                    core_label.configure(text="Speed Telly core: waiting for attachment", fg=WARNING)
-                    telemetry_label.configure(text="Player: —")
-                    state["core"] = None
+                _kind, info, telemetry = item
+                info = info or {}
+                set_row("agent", "yes, PID " + info["pid"] if info else "no", bool(info))
+                set_row("server", "running" if info else "not running", bool(info))
+                for key, yes, no in (("core_loaded", "yes", "no"), ("core_init", "yes", "no"),
+                                     ("player", "available", "waiting for world"), ("control", "ACTIVE", "idle")):
+                    on = info.get(key) == "1"
+                    set_row(key, yes if on else no, on)
+                core = info.get("core", "waiting for attachment")
+                detail = "  (Minecraft %s, Forge %s)" % (info["mc"], info["forge"]) if info.get("mc") else ""
+                set_row("core", core + detail, core == "ACTIVE")
+                telemetry_label.configure(
+                    text="Player  X={x:.2f}  Y={y:.2f}  Z={z:.2f}   Yaw={yaw:.1f}°  Pitch={pitch:.1f}°".format(**telemetry)
+                    if telemetry else "Player: —")
+                if core != state["core"]:
+                    state["core"] = core
+                    if info:
+                        log("Core: " + core)
         root.after(150, poll)
 
     def close():
@@ -401,6 +450,7 @@ def main():
 
     root.protocol("WM_DELETE_WINDOW", close)
     threading.Thread(target=status_worker, name="SpeedTellyStatus", daemon=True).start()
+    start(False)
     poll()
     root.mainloop()
 

@@ -24,10 +24,10 @@ public final class GameCamera {
     private static volatile String error = "waiting for Minecraft";
     private static volatile Class<?> mcType;
     private static volatile Instrumentation instrumentation;
-    private static volatile boolean mouseHookInstalled;
+    private static volatile boolean coreLoaded, coreTried, coreDriving, playerReady;
+    private static volatile String mcVersion = "", forgeVersion = "";
     private static volatile boolean coreAttached;
     private static volatile String coreState = "WAITING_FOR_WORLD";
-    private static volatile long coreRetryAt;
     private static volatile ClassLoader embeddedLoader;
     private static final AtomicBoolean CORE_PANIC_REQUESTED = new AtomicBoolean(false);
     private GameCamera() { }
@@ -43,7 +43,6 @@ public final class GameCamera {
                             final Object mc = minecraft();
                             if (mc == null) PENDING.set(false);
                             else {
-                                try { installMouseHook(mc); } catch (Throwable hookError) { error = "mouse hook pending: " + hookError.getMessage(); }
                                 Runnable task = new Runnable() {
                                     @Override public void run() {
                                         try { update(mc); }
@@ -63,7 +62,8 @@ public final class GameCamera {
     }
     static synchronized void enable() {
         Snapshot s = latest;
-        if (s != null && s.ready) { targetYaw = s.yaw; targetPitch = s.pitch; targetValid = true; }
+        if (s == null || !s.ready) throw new IllegalStateException("player not ready; enter a world first");
+        targetYaw = s.yaw; targetPitch = s.pitch; targetValid = true;
         enabled = true;
     }
     static synchronized void disable() { enabled = false; targetValid = false; turnDuration = 0L; }
@@ -92,19 +92,29 @@ public final class GameCamera {
                 s.yaw, s.pitch, s.screen ? 1 : 0, s.seq, s.x, s.y, s.z, enabled ? "CONTROLLED" : "FREE");
     }
     private static void update(Object mc) throws Exception {
+        serviceCorePanic(); // first, so PANIC also works with a menu open
         Object player = player(mc);
-        if (player == null) { latest = Snapshot.waiting(++sequence); error = "player/world not ready"; return; }
+        playerReady = player != null;
+        if (player == null) { disable(); coreDriving = false; latest = Snapshot.waiting(++sequence); error = "player/world not ready"; return; }
         boolean screen = currentScreen(mc) != null;
         if (enabled && !screen && targetValid) {
             clearMouseDelta(mc);
             double[] target = targetNow(); applyLook(player, (float)target[0], (float)target[1]);
         }
         latest = snapshot(player, screen, ++sequence); error = "connected";
-        if (!screen && player != null) {
-            installEmbeddedSpeedTelly(mc);
-            serviceCorePanic();
-        }
+        if (!screen) installEmbeddedSpeedTelly(mc);
+        if (coreAttached) coreDriving = Boolean.TRUE.equals(Class.forName(
+                "dev.sprintbridge.client.SprintBridge", true, embeddedLoader).getMethod("controlsLook").invoke(null));
     }
+    static String state() {
+        return "STATE|pid=" + java.lang.management.ManagementFactory.getRuntimeMXBean().getName().split("@")[0]
+                + "|java=" + System.getProperty("java.version")
+                + "|mc=" + mcVersion + "|forge=" + forgeVersion
+                + "|server=1|core_loaded=" + bit(coreLoaded) + "|core_init=" + bit(coreAttached)
+                + "|player=" + bit(playerReady) + "|control=" + bit(enabled || coreDriving)
+                + "|core=" + coreState.replace('|', '/').replace('\n', ' ').replace('\r', ' ');
+    }
+    private static int bit(boolean b) { return b ? 1 : 0; }
     static void requestCorePanic() { CORE_PANIC_REQUESTED.set(true); }
 
     private static void serviceCorePanic() {
@@ -127,13 +137,22 @@ public final class GameCamera {
      * Forge has started. It is not registered through the mods directory.
      */
     private static synchronized void installEmbeddedSpeedTelly(Object mc) {
-        if (coreAttached || System.nanoTime() < coreRetryAt) return;
+        // Never retry after a failure past this point: a half-initialized core could register twice.
+        if (coreAttached || coreTried) return;
+        coreTried = true;
         try {
             ClassLoader gameLoader = mc.getClass().getClassLoader();
+            Class<?> forge = Class.forName("net.minecraftforge.common.ForgeVersion", true, gameLoader);
+            forgeVersion = String.valueOf(forge.getMethod("getVersion").invoke(null));
+            mcVersion = String.valueOf(forge.getField("mcVersion").get(null));
+            if (!"1.8.9".equals(mcVersion))
+                throw new IllegalStateException("Minecraft " + mcVersion + " is not supported; use 1.8.9");
             File embedded = extractEmbeddedCore();
             Method addUrl = gameLoader.getClass().getMethod("addURL", URL.class);
             addUrl.invoke(gameLoader, embedded.toURI().toURL());
             embeddedLoader = gameLoader;
+            Class.forName("dev.sprintbridge.client.SpeedTellyForge", false, gameLoader);
+            coreLoaded = true;
 
             // The original FML coremod transformer runs too early for a late attach.
             // Reapply its two constructor guards to the already-loaded connection GUI.
@@ -172,7 +191,6 @@ public final class GameCamera {
             Throwable cause = ex;
             while (cause.getCause() != null && cause.getCause() != cause) cause = cause.getCause();
             coreState = "ERROR:" + cause.getClass().getSimpleName() + ":" + String.valueOf(cause.getMessage());
-            coreRetryAt = System.nanoTime() + 5000000000L;
             System.err.println("[STB Camera Agent] Embedded core attach failed: " + cause);
         }
     }
@@ -180,7 +198,7 @@ public final class GameCamera {
     private static File extractEmbeddedCore() throws Exception {
         File folder = new File(System.getProperty("java.io.tmpdir"), "SpeedTellyBridge");
         if (!folder.isDirectory() && !folder.mkdirs()) throw new IllegalStateException("cannot create temporary core directory");
-        File jar = new File(folder, "speed-telly-forge-1.8.9-1.7.13.jar");
+        File jar = File.createTempFile("speed-telly-1.7.13-", ".jar", folder);
         try (InputStream in = CameraAgent.class.getResourceAsStream("/embedded-speedtelly.jar")) {
             if (in == null) throw new IllegalStateException("embedded-speedtelly.jar is missing from CameraAgent.jar");
             Files.copy(in, jar.toPath(), StandardCopyOption.REPLACE_EXISTING);
@@ -233,11 +251,6 @@ public final class GameCamera {
         } catch(Throwable ignored) { }
     }
 
-    /** Called immediately after vanilla MouseHelper.mouseXYChange(), matching SpeedTelly's ControlledMouse. */
-    public static void afterMouseXYChange(Object mouse) {
-        if (enabled) clearMouseObject(mouse);
-    }
-
     private static void clearMouseObject(Object mouse) {
         if (mouse == null) return;
         try {
@@ -248,27 +261,6 @@ public final class GameCamera {
         } catch(Throwable ignored) { }
     }
 
-    private static synchronized void installMouseHook(Object mc) throws Exception {
-        if (mouseHookInstalled || instrumentation == null || !instrumentation.isRetransformClassesSupported()) return;
-        Field mf=field(mc.getClass(),"mouseHelper","field_71417_B");
-        Object mouse=mf==null?findMouse(mc):mf.get(mc);
-        if(mouse==null)return;
-        Class<?> owner=null;
-        String methodName=null;
-        for(Class<?> c=mouse.getClass();c!=null && owner==null;c=c.getSuperclass()) {
-            for(Method m:c.getDeclaredMethods()) {
-                if(m.getParameterTypes().length==0 && m.getReturnType()==Void.TYPE
-                        && ("mouseXYChange".equals(m.getName()) || "func_74374_c".equals(m.getName()))) {
-                    owner=c; methodName=m.getName(); break;
-                }
-            }
-        }
-        if(owner==null) { error="MouseHelper.mouseXYChange method was not found"; return; }
-        String internalName=owner.getName().replace('.', '/');
-        instrumentation.addTransformer(new MouseHelperTransformer(internalName,methodName),true);
-        instrumentation.retransformClasses(owner);
-        mouseHookInstalled=true;
-    }
     private static Object findMouse(Object mc) {
         for(Field f:fields(mc.getClass()))try{f.setAccessible(true);Object v=f.get(mc);
             if(v!=null && v.getClass().getName().contains("MouseHelper"))return v;}catch(Throwable ignored){}
@@ -302,12 +294,10 @@ public final class GameCamera {
         return null;
     }
     private static Class<?> minecraftType() {
-        if(mcType!=null)return mcType;
-        List<ClassLoader> loaders=new ArrayList<ClassLoader>();
-        for(Thread t:Thread.getAllStackTraces().keySet()){ClassLoader cl=t.getContextClassLoader();if(cl!=null&&!loaders.contains(cl))loaders.add(cl);}
-        ClassLoader sys=ClassLoader.getSystemClassLoader();if(sys!=null&&!loaders.contains(sys))loaders.add(sys);
-        for(ClassLoader cl:loaders)try{mcType=Class.forName("net.minecraft.client.Minecraft",false,cl);return mcType;}catch(Throwable ignored){}
-        try{mcType=Class.forName("net.minecraft.client.Minecraft");return mcType;}catch(Throwable ignored){return null;}
+        if (mcType != null || instrumentation == null) return mcType;
+        for (Class<?> c : instrumentation.getAllLoadedClasses())
+            if ("net.minecraft.client.Minecraft".equals(c.getName())) return mcType = c;
+        return null;
     }
     private static boolean schedule(Object mc,Runnable task)throws Exception {
         for(Method m:mc.getClass().getMethods()){Class<?>[] p=m.getParameterTypes();

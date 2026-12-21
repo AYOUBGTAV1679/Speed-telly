@@ -5,7 +5,6 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "speed_telly_bridge.py").read_text(encoding="utf-8")
 JAVA = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "GameCamera.java").read_text(encoding="utf-8")
 SERVER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java").read_text(encoding="utf-8")
-TRANSFORMER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "MouseHelperTransformer.java").read_text(encoding="utf-8")
 JOIN_GUARD = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "JoinGuardTransformer.java").read_text(encoding="utf-8")
 BUILD = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
 AGENT_BUILD = (ROOT / "camera-agent" / "Build-CameraAgent.bat").read_text(encoding="utf-8")
@@ -21,8 +20,8 @@ client_methods = {node.name for node in client_class.body if isinstance(node, as
 
 # The EXE is now only a native attach/status/panic launcher, not a second macro.
 assert "CameraAgentClient(" in main_text
-assert "client.attach()" in main_text
-assert "client.core_status()" in main_text
+assert "client.attach(target)" in main_text and "client.disable()" in main_text
+assert "client.state()" in main_text
 assert "client.panic_core()" in main_text
 assert "client.close()" in main_text
 assert "Attach to Minecraft" in main_text
@@ -55,13 +54,11 @@ assert "requestCorePanic" in JAVA and "serviceCorePanic" in JAVA
 assert "setAngles" in JAVA or "func_70082_c" in JAVA
 assert "rotationYawHead" in JAVA and "prevRotationYawHead" in JAVA
 assert "clearMouseDelta" in JAVA
-assert "afterMouseXYChange" in JAVA
-assert "ClassFileTransformer" in TRANSFORMER
+# A GameCamera call injected into MouseHelper is unresolvable from LaunchClassLoader.
+assert "afterMouseXYChange" not in JAVA
 assert "ClassRemapper" in RELOCATOR and "dev/ayoub/stbcamera/asm/" in RELOCATOR
 assert "RelocateAsm CameraAgent-unshaded.jar CameraAgent.jar" in AGENT_BUILD
 assert "asm-commons-9.7.1.jar" in AGENT_BUILD
-
-assert "afterMouseXYChange" in TRANSFORMER
 
 # The complete upstream Forge core is pinned and rebuilt reproducibly.
 assert "d0a73413beb503c942275294a475cc39cfc1e728" in BUILD

@@ -6,13 +6,13 @@ A Windows launcher that dynamically attaches a Java Agent to a running **Minecra
 
 ## Run
 
-1. Start Minecraft 1.8.9 with Forge 11.15.1.2318.
-2. Enter a single-player world.
-3. Open `SpeedTellyBridge.exe` and click **Attach to Minecraft**.
-4. Wait for **Speed Telly core: ACTIVE**.
-5. Use the original in-game controls: **B** to start, **V** for Gain / 5BF options, **N** for flats, **]** for direction, and **Right Shift** for the original settings and presets. Clutch-HH and Offsets remain part of the original core.
+1. Start Minecraft 1.8.9 with Forge 11.15.1.2318 (any launcher, 32 or 64-bit Java).
+2. Open `SpeedTellyBridge.exe`. It lists Java processes found by window, loaded modules and launch arguments.
+3. Select your game if there is more than one, then click **Attach to Minecraft**.
+4. Enter a single-player world and wait for **Core state: ACTIVE**.
+5. Use the original controls: **B**, **V**, **N**, **]** and **Right Shift**.
 
-The EXE is only the attach/status/PANIC launcher. It does not run a second Python macro, recorder, F3 reader, screen-aim system, or Windows mouse movement in parallel with the original core.
+**DISABLE** releases the agent camera and the core's held inputs (pressing B starts again). **PANIC** does the same immediately. No JDK is needed: minimal Java runtimes are inside the EXE. Run Minecraft and the EXE as the same Windows user at the same Administrator level. If you attached an older build, restart Minecraft first. Lunar and other non-Forge clients are not supported.
 
 ## What is carried over
 
@@ -23,7 +23,6 @@ The standalone patch is reproducible in `tools/patch_embedded_core.ps1`: it adju
 ## Requirements and limitations
 
 - Minecraft **1.8.9 + Forge 11.15.1.2318**. Vanilla and Fabric are not supported by this build.
-- A Java runtime with Attach API available; the EXE searches installed JDKs and uses the same Windows account as Minecraft.
 - The launcher must be able to attach to the Minecraft JVM. Some launchers or JVM configurations may disable dynamic attach.
 - Test first in a private single-player world. PANIC asks the embedded core to stop on Minecraft's main thread, releases its owned use/movement inputs, and blocks another activation until B is released.
 
@@ -41,7 +40,7 @@ py -3 -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --add-data "c
 
 ## Validation
 
-CI builds verify that the upstream Forge core is embedded in the Agent, the Agent's ASM classes are isolated from Forge's ASM namespace, both server-join guards are installed by the late-attach transformer, and the EXE plus corresponding source archive are packaged. **A live test inside Minecraft 1.8.9 has not yet been completed.** The first runtime check must confirm Attach, CORE ACTIVE, B/V/N, Right Shift, mouse stability, and PANIC recovery in a real Forge client. Do not treat CI success as proof of in-game behavior.
+`tools/test_agent_live.py` attaches the real agent to a JVM running stand-in Minecraft/Forge classes. It is not Minecraft. CI builds verify that the upstream Forge core is embedded in the Agent, the Agent's ASM classes are isolated from Forge's ASM namespace, both server-join guards are installed by the late-attach transformer, and the EXE plus corresponding source archive are packaged. **A live test inside Minecraft 1.8.9 has not yet been completed.** The first runtime check must confirm Attach, CORE ACTIVE, B/V/N, Right Shift, mouse stability, and PANIC recovery in a real Forge client. Do not treat CI success as proof of in-game behavior.
 
 ## Attribution and license
 

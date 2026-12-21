@@ -1,6 +1,12 @@
 __pycache__/
+camera-agent/runtime-*/
+camera-agent/deps/
+camera-agent/*.jar
 build/
 dist/
 *.spec
 speed_telly_bridge.json
 __pycache__/
+camera-agent/runtime-*/
+camera-agent/deps/
+camera-agent/*.jar

@@ -42,6 +42,7 @@ $held = @'
 $heldReplacement = @'
     public static void standalonePanic() {
         standalonePanic = true;
+        waitForRelease = true;
         Minecraft client = Minecraft.getMinecraft();
         try { UseClick.release(client); } catch (Throwable ignored) { }
         FINISH.reset();
@@ -52,7 +53,7 @@ $heldReplacement = @'
     public static boolean held() {
         Minecraft client = Minecraft.getMinecraft();
         if (standalonePanic) {
-            if (activate == null || !activate.isKeyDown()) standalonePanic = false;
+            if ((activate == null || !activate.isKeyDown()) && (flats == null || !flats.isKeyDown())) standalonePanic = false;
             else return false;
         }
         return runner != null && runner == client.thePlayer && world == client.theWorld && activeWorld(client);
