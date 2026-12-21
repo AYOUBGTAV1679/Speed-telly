@@ -15,6 +15,8 @@ pushd build\agent
 jar xf ..\..\deps\asm-9.7.1.jar || (popd & exit /b 1)
 if exist META-INF\MANIFEST.MF del META-INF\MANIFEST.MF
 popd
+if not exist embedded-speedtelly.jar (echo Embedded Speed Telly Forge core is missing.& exit /b 1)
+copy /y embedded-speedtelly.jar build\agent\embedded-speedtelly.jar >nul || exit /b 1
 jar cfm CameraAgent.jar manifest.mf -C build\agent . || exit /b 1
 javac --add-modules jdk.attach -encoding UTF-8 -d build\attach attach\src\dev\ayoub\stbcamera\attach\AttachHelper.java || exit /b 1
 jar cfe AttachHelper.jar dev.ayoub.stbcamera.attach.AttachHelper -C build\attach . || exit /b 1
