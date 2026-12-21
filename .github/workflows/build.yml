@@ -54,6 +54,11 @@ jobs:
           if (!(Test-Path "camera-agent\CameraAgent.jar")) { throw "CameraAgent.jar missing" }
           if (!(Test-Path "camera-agent\AttachHelper.jar")) { throw "AttachHelper.jar missing" }
           if (!(Test-Path "camera-agent\embedded-speedtelly.jar")) { throw "Embedded Speed Telly core missing" }
+          $agentEntries = & jar tf "camera-agent\CameraAgent.jar"
+          if ($agentEntries -notcontains "embedded-speedtelly.jar") { throw "Core resource is not embedded in CameraAgent.jar" }
+          $coreEntries = & jar tf "camera-agent\embedded-speedtelly.jar"
+          if ($coreEntries -notcontains "dev/sprintbridge/client/SpeedTellyForge.class") { throw "Compiled Forge core entry point missing" }
+          if ($coreEntries -notcontains "dev/sprintbridge/client/ServerJoinGuard.class") { throw "Original server guard class missing from core" }
       - name: Test launcher and native integration
         run: |
           python -m pip install pyinstaller
