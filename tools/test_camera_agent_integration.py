@@ -53,4 +53,15 @@ assert "standalonePanic" in (
 ).read_text(encoding="utf-8")
 
 
+PATCH = (ROOT / "tools" / "patch_embedded_core.ps1").read_text(encoding="utf-8")
+WORKFLOW = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+assert "GuardedConnection.class.isAssignableFrom" in PATCH
+assert "standalonePanic" in PATCH and "MovementKeys.update(client)" in PATCH
+assert "d0a73413beb503c942275294a475cc39cfc1e728" in WORKFLOW
+assert "patch_embedded_core.ps1" in WORKFLOW
+run_method = next(node for node in engine.body if isinstance(node, ast.FunctionDef) and node.name == "run")
+run_text = "\\n".join(APP.splitlines()[run_method.lineno - 1:run_method.end_lineno])
+assert "self.session()" not in run_text, "old Python macro must not run in parallel with native Speed Telly"
+assert "NATIVE SPEED TELLY 1.7.13: ACTIVE" in APP
+
 print("Camera Agent integration checks passed.")
