@@ -8,15 +8,16 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.lang.instrument.Instrumentation;
 
 /** Loopback-only persistent protocol: PING, STATUS, ENABLE, DISABLE, ROTATE, LOOK, TURN. */
 final class CameraServer {
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private CameraServer() { }
 
-    static void start(final int port) {
+    static void start(final int port, Instrumentation instrumentation) {
         if (!STARTED.compareAndSet(false, true)) return;
-        GameCamera.start();
+        GameCamera.start(instrumentation);
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
                 try (ServerSocket server = new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"))) {
