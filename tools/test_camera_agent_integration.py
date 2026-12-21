@@ -7,6 +7,8 @@ JAVA = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "GameCam
 SERVER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java").read_text(encoding="utf-8")
 TRANSFORMER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "MouseHelperTransformer.java").read_text(encoding="utf-8")\nJOIN_GUARD = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "JoinGuardTransformer.java").read_text(encoding="utf-8")
 BUILD = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+AGENT_BUILD = (ROOT / "camera-agent" / "Build-CameraAgent.bat").read_text(encoding="utf-8")
+ASM_RULES = (ROOT / "camera-agent" / "asm-relocation-rules.txt").read_text(encoding="utf-8")
 PATCH = (ROOT / "tools" / "patch_embedded_core.ps1").read_text(encoding="utf-8")
 REQUIREMENTS = (ROOT / "requirements.txt").read_text(encoding="utf-8")
 
@@ -54,12 +56,17 @@ assert "rotationYawHead" in JAVA and "prevRotationYawHead" in JAVA
 assert "clearMouseDelta" in JAVA
 assert "afterMouseXYChange" in JAVA
 assert "ClassFileTransformer" in TRANSFORMER
+assert "org.objectweb.asm.** dev.ayoub.stbcamera.asm.@1" in ASM_RULES
+assert "jarjar-1.4.jar process" in AGENT_BUILD
+assert "CameraAgent-unshaded.jar" in AGENT_BUILD
+
 assert "afterMouseXYChange" in TRANSFORMER
 
 # The complete upstream Forge core is pinned and rebuilt reproducibly.
 assert "d0a73413beb503c942275294a475cc39cfc1e728" in BUILD
 assert "patch_embedded_core.ps1" in BUILD
 assert "camera-agent/embedded-speedtelly.jar" in BUILD
+assert "asm-relocation-rules.txt" in BUILD or "asm-relocation-rules.txt" in AGENT_BUILD
 assert "standalonePanic" in PATCH and "MovementKeys.update(client)" in PATCH
 assert "GuardedConnection.class.isAssignableFrom" in PATCH
 
