@@ -699,7 +699,12 @@ class CameraAgentClient:
     def disable(self):
         self._request("DISABLE", 0.3)
 
+    def panic_core(self):
+        raw = self._request("CORE_PANIC", 0.5)
+        return bool(raw and raw.startswith("OK|"))
+
     def close(self):
+        self.panic_core()
         self.disable()
         with self._lock: self._close_socket()
 
@@ -1472,7 +1477,10 @@ class Engine(threading.Thread):
             now = time.time()
             if now - last_refresh > 0.7: self.b.refresh(); last_refresh = now
             if self.phys("key_panic"):
-                self.panic = True; self.release_all(); time.sleep(0.05); continue
+                self.panic = True; self.release_all()
+                try: self.camera.panic_core()
+                except Exception: pass
+                time.sleep(0.05); continue
             if self.panic and not self.phys("key_panic"): self.panic = False; self.log("panic released")
             if self.phys("key_direction"):
                 self.cfg["direction"] = "left" if self.cfg["direction"] == "right" else "right"
