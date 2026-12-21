@@ -12,6 +12,6 @@ public final class CameraAgent {
             if (pair.length == 2 && "port".equalsIgnoreCase(pair[0]))
                 try { port = Integer.parseInt(pair[1]); } catch (NumberFormatException ignored) { }
         }
-        CameraServer.start(port);
+        CameraServer.start(port, inst);
     }
 }
