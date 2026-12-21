@@ -8,10 +8,12 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
-/** Loopback-only protocol: PING, STATUS, ENABLE, DISABLE, ROTATE, LOOK, TURN. */
+
+/** Loopback-only persistent protocol: PING, STATUS, ENABLE, DISABLE, ROTATE, LOOK, TURN. */
 final class CameraServer {
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private CameraServer() { }
+
     static void start(final int port) {
         if (!STARTED.compareAndSet(false, true)) return;
         GameCamera.start();
@@ -23,44 +25,69 @@ final class CameraServer {
                         Thread h = new Thread(new Runnable() {
                             @Override public void run() { handle(client); }
                         }, "STB-Camera-Client");
-                        h.setDaemon(true); h.start();
+                        h.setDaemon(true);
+                        h.start();
                     }
                 } catch (Exception ex) {
-                    System.err.println("[STB Camera Agent] " + ex); STARTED.set(false);
+                    System.err.println("[STB Camera Agent] " + ex);
+                    STARTED.set(false);
                 }
             }
         }, "STB-Camera-Server");
-        t.setDaemon(true); t.start();
+        t.setDaemon(true);
+        t.start();
     }
+
+    /** Keep the connection open: the EXE reuses one TCP socket to avoid per-frame handshakes. */
     private static void handle(Socket socket) {
         try (Socket s = socket;
              BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
-             PrintWriter out = new PrintWriter(s.getOutputStream(), true)) {
-            s.setSoTimeout(1000);
-            String line = in.readLine();
-            if (line == null || line.length() > 256) { out.println("ERR|BAD_REQUEST"); return; }
-            String[] p = line.trim().split("\\s+");
-            String cmd = p[0].toUpperCase(Locale.ROOT);
-            try {
-                if ("PING".equals(cmd)) out.println("PONG|1.0");
-                else if ("STATUS".equals(cmd)) out.println(GameCamera.status());
-                else if ("ENABLE".equals(cmd)) { GameCamera.enable(); out.println("OK|ENABLED"); }
-                else if ("DISABLE".equals(cmd) || "STOP".equals(cmd)) { GameCamera.disable(); out.println("OK|DISABLED"); }
-                else if ("ROTATE".equals(cmd) && p.length == 3) { GameCamera.rotate(num(p[1]), num(p[2])); out.println("OK|ROTATE"); }
-                else if ("LOOK".equals(cmd) && p.length == 3) { GameCamera.look(num(p[1]), num(p[2])); out.println("OK|LOOK"); }
-                else if ("TURN".equals(cmd) && p.length == 4) {
-                    GameCamera.turn(num(p[1]), num(p[2]), Math.max(1L, Math.min(10000L, Long.parseLong(p[3]))));
-                    out.println("OK|TURN");
-                } else if ("RESET".equals(cmd)) { GameCamera.disable(); GameCamera.reset(); out.println("OK|RESET"); }
-                else out.println("ERR|UNKNOWN_COMMAND");
-            } catch (Exception ex) {
-                out.println("ERR|" + String.valueOf(ex.getMessage()).replace('|', '/').replace('\n', ' '));
+             PrintWriter out = new PrintWriter(new java.io.OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8), true)) {
+            s.setSoTimeout(0);
+            String line;
+            while ((line = in.readLine()) != null) {
+                if (line.length() > 256) { out.println("ERR|BAD_REQUEST"); continue; }
+                out.println(dispatch(line));
+                if (out.checkError()) break;
             }
         } catch (Exception ignored) { }
     }
+
+    private static String dispatch(String line) {
+        if (line == null || line.trim().isEmpty()) return "ERR|BAD_REQUEST";
+        String[] p = line.trim().split("\\s+");
+        String cmd = p[0].toUpperCase(Locale.ROOT);
+        try {
+            if ("PING".equals(cmd) && p.length == 1) return "PONG|1.0";
+            if ("STATUS".equals(cmd) && p.length == 1) return GameCamera.status();
+            if ("ENABLE".equals(cmd) && p.length == 1) { GameCamera.enable(); return "OK|ENABLED"; }
+            if (("DISABLE".equals(cmd) || "STOP".equals(cmd)) && p.length == 1) {
+                GameCamera.disable(); return "OK|DISABLED";
+            }
+            if ("ROTATE".equals(cmd) && p.length == 3) {
+                GameCamera.rotate(num(p[1]), num(p[2])); return "OK|ROTATE";
+            }
+            if ("LOOK".equals(cmd) && p.length == 3) {
+                GameCamera.look(num(p[1]), num(p[2])); return "OK|LOOK";
+            }
+            if ("TURN".equals(cmd) && p.length == 4) {
+                GameCamera.turn(num(p[1]), num(p[2]), Math.max(1L, Math.min(10000L, Long.parseLong(p[3]))));
+                return "OK|TURN";
+            }
+            if ("RESET".equals(cmd) && p.length == 1) {
+                GameCamera.disable(); GameCamera.reset(); return "OK|RESET";
+            }
+            return "ERR|UNKNOWN_COMMAND";
+        } catch (Exception ex) {
+            String message = String.valueOf(ex.getMessage()).replace('|', '/').replace('\n', ' ');
+            return "ERR|" + message;
+        }
+    }
+
     private static double num(String text) {
         double n = Double.parseDouble(text);
-        if (Double.isNaN(n) || Double.isInfinite(n) || Math.abs(n) > 100000.0) throw new NumberFormatException("invalid range");
+        if (Double.isNaN(n) || Double.isInfinite(n) || Math.abs(n) > 100000.0)
+            throw new NumberFormatException("invalid range");
         return n;
     }
 }
