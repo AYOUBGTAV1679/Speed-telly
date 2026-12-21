@@ -4,61 +4,61 @@ import ast
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "speed_telly_bridge.py").read_text(encoding="utf-8")
 JAVA = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "GameCamera.java").read_text(encoding="utf-8")
+SERVER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java").read_text(encoding="utf-8")
+TRANSFORMER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "MouseHelperTransformer.java").read_text(encoding="utf-8")
+BUILD = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
+PATCH = (ROOT / "tools" / "patch_embedded_core.ps1").read_text(encoding="utf-8")
+REQUIREMENTS = (ROOT / "requirements.txt").read_text(encoding="utf-8")
 
-# Parse the application, then inspect only Engine: Win32Backend is allowed to
-# define mouse methods, but the automation engine must not call them for camera motion.
 tree = ast.parse(APP)
-engine = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "Engine")
-engine_text = "\n".join(APP.splitlines()[engine.lineno - 1:engine.end_lineno])
+main = next(node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "main")
+main_text = "\\n".join(APP.splitlines()[main.lineno - 1:main.end_lineno])
+client_class = next(node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "CameraAgentClient")
+client_methods = {node.name for node in client_class.body if isinstance(node, ast.FunctionDef)}
 
-assert "CameraAgentClient" in APP
-assert "CameraAgentClient(self.log)" in engine_text
-assert "self.camera.rotate_degrees" in engine_text
-assert "self.b.mouse_move(" not in engine_text, "camera movement still reaches Windows mouse injection"
-assert "self.camera.disable()" in engine_text, "panic/release must relinquish camera ownership"
-assert "def attach_camera(self)" in engine_text
-assert "self.camera.connected()" in engine_text
+# The EXE is now only a native attach/status/panic launcher, not a second macro.
+assert "CameraAgentClient(" in main_text
+assert "client.attach()" in main_text
+assert "client.core_status()" in main_text
+assert "client.panic_core()" in main_text
+assert "client.close()" in main_text
+assert "Attach to Minecraft" in main_text
+assert "PANIC" in main_text
+assert "Engine(" not in main_text
+assert "ScreenStateReader" not in APP.split("def main():", 1)[0]
+assert {"attach", "connected", "core_status", "panic_core", "close"} <= client_methods
+assert "self.session()" not in main_text
+assert "mss" not in REQUIREMENTS.lower() and "pytesseract" not in REQUIREMENTS.lower()
+
+# The Java Agent attaches to Minecraft, but does not install a mod JAR in mods/.
+assert "Agent-Class: dev.ayoub.stbcamera.CameraAgent" in (
+    ROOT / "camera-agent" / "manifest.mf"
+).read_text(encoding="utf-8")
+assert "embedded-speedtelly.jar" in JAVA
+assert "addURL" in JAVA and "LaunchClassLoader" in JAVA
+assert "SpeedTellyForge" in JAVA and "FMLCommonHandler" in JAVA
+assert "CORE_STATUS" in SERVER and "CORE_PANIC" in SERVER
+assert "requestCorePanic" in JAVA and "serviceCorePanic" in JAVA
+
+# Ensure Minecraft view updates stay in-game and don't move the Windows desktop pointer.
 assert "setAngles" in JAVA or "func_70082_c" in JAVA
 assert "rotationYawHead" in JAVA and "prevRotationYawHead" in JAVA
 assert "clearMouseDelta" in JAVA
 assert "afterMouseXYChange" in JAVA
-TRANSFORMER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "MouseHelperTransformer.java").read_text(encoding="utf-8")
 assert "ClassFileTransformer" in TRANSFORMER
 assert "afterMouseXYChange" in TRANSFORMER
-assert 'new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"))' in (
-    ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java"
-).read_text(encoding="utf-8")
-assert "while ((line = in.readLine()) != null)" in (
-    ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java"
-).read_text(encoding="utf-8")
 
-
-assert "core_status" in APP
-assert 'self.camera.core_status()' in APP
-assert 'native[0] != "ACTIVE"' in APP
-assert "installEmbeddedSpeedTelly" in JAVA
-assert "embedded-speedtelly.jar" in JAVA
-assert "CORE_STATUS" in (
-    ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java"
-).read_text(encoding="utf-8")
-
-assert "CORE_PANIC" in (
-    ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java"
-).read_text(encoding="utf-8")
-assert "requestCorePanic" in JAVA and "serviceCorePanic" in JAVA
-assert "def panic_core(self)" in APP
-assert "self.camera.panic_core()" in engine_text
-
-
-PATCH = (ROOT / "tools" / "patch_embedded_core.ps1").read_text(encoding="utf-8")
-WORKFLOW = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
-assert "GuardedConnection.class.isAssignableFrom" in PATCH
+# The complete upstream Forge core is pinned and rebuilt reproducibly.
+assert "d0a73413beb503c942275294a475cc39cfc1e728" in BUILD
+assert "patch_embedded_core.ps1" in BUILD
+assert "camera-agent/embedded-speedtelly.jar" in BUILD
 assert "standalonePanic" in PATCH and "MovementKeys.update(client)" in PATCH
-assert "d0a73413beb503c942275294a475cc39cfc1e728" in WORKFLOW
-assert "patch_embedded_core.ps1" in WORKFLOW
-run_method = next(node for node in engine.body if isinstance(node, ast.FunctionDef) and node.name == "run")
-run_text = "\\n".join(APP.splitlines()[run_method.lineno - 1:run_method.end_lineno])
-assert "self.session()" not in run_text, "old Python macro must not run in parallel with native Speed Telly"
-assert "NATIVE SPEED TELLY 1.7.13: ACTIVE" in APP
+assert "GuardedConnection.class.isAssignableFrom" in PATCH
 
-print("Camera Agent integration checks passed.")
+# The launcher never runs the old Python automation and the build no longer bundles OCR.
+assert "Install Tesseract" not in BUILD
+assert "vendor/tesseract" not in BUILD
+assert "screen_aim.py" not in BUILD
+assert "self.session()" not in APP[APP.index("def main():"):]
+
+print("Standalone Speed Telly integration checks passed.")
