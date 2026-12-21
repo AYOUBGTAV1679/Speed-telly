@@ -81,7 +81,7 @@ jobs:
         run: |
           cd camera-agent-replay\src
           python -m pip install --upgrade "pyinstaller>=6,<7"
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SpeedTellyReplay --distpath release --workpath build\pyinstaller --specpath build\spec --add-data "SpeedTellyCameraAgent.jar;." --add-data "AttachHelper.jar;." app\speed_telly_replay.py
+          python -m PyInstaller --noconfirm --clean --onefile --windowed --name SpeedTellyReplay --distpath release --workpath build\pyinstaller --specpath . --add-data "SpeedTellyCameraAgent.jar;." --add-data "AttachHelper.jar;." app\speed_telly_replay.py
 
       - name: Verify EXE output
         shell: pwsh
