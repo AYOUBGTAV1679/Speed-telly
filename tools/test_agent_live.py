@@ -101,3 +101,16 @@ except RuntimeError as exc:
 finally:
     assert plain.poll() is None
     plain.kill()
+
+# A Speed Telly already in mods/ must be refused, not loaded a second time.
+shutil.copytree(tmp / "core", tmp / "withmod"); shutil.copytree(tmp / "game", tmp / "withmod", dirs_exist_ok=True)
+jar(tmp / "withmod", tmp / "game.jar")
+modded = launch()
+try:
+    third = stb.CameraAgentClient()
+    third.attach(Candidate(modded.pid, arch=ARCH, status=VERIFIED))
+    state_ = wait(lambda: (lambda v: v if v and v["core"].startswith("ERROR") else None)(third.state()), "duplicate refused")
+    assert "mods folder" in state_["core"] and state_["core_init"] == "0", state_; ok("copy in mods refused")
+    third.close()
+finally:
+    modded.kill()

@@ -147,6 +147,10 @@ public final class GameCamera {
             mcVersion = String.valueOf(forge.getField("mcVersion").get(null));
             if (!"1.8.9".equals(mcVersion))
                 throw new IllegalStateException("Minecraft " + mcVersion + " is not supported; use 1.8.9");
+            // A copy in mods/ would win class lookup and tick the bridge twice.
+            if (gameLoader.getResource("dev/sprintbridge/client/SprintBridge.class") != null)
+                throw new IllegalStateException(
+                        "Speed Telly is already in the mods folder. Remove its JAR and restart Minecraft.");
             File embedded = extractEmbeddedCore();
             Method addUrl = gameLoader.getClass().getMethod("addURL", URL.class);
             addUrl.invoke(gameLoader, embedded.toURI().toURL());

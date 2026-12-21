@@ -10,7 +10,7 @@ A Windows launcher that dynamically attaches a Java Agent to a running **Minecra
 2. Open `SpeedTellyBridge.exe`. It lists Java processes found by window, loaded modules and launch arguments.
 3. Select your game if there is more than one, then click **Attach to Minecraft**.
 4. Enter a single-player world and wait for **Core state: ACTIVE**.
-5. Use the original controls: **B**, **V**, **N**, **]** and **Right Shift**.
+5. **B** is a toggle: press once to start, again to stop (opening a menu also stops it). **V**, **N**, **]** and **Right Shift** work as before. Remove any Speed Telly JAR from `mods` first.
 
 **DISABLE** releases the agent camera and the core's held inputs (pressing B starts again). **PANIC** does the same immediately. No JDK is needed: minimal Java runtimes are inside the EXE. Run Minecraft and the EXE as the same Windows user at the same Administrator level. If you attached an older build, restart Minecraft first. Lunar and other non-Forge clients are not supported.
 

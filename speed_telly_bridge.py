@@ -377,7 +377,7 @@ def main():
     ttk.Button(controls, text="PANIC — Emergency Stop", command=panic).pack(side="left")
 
     footer = (
-        "When CORE ACTIVE appears, use B to start, V for Gain / 5BF, N for flats, "
+        "When CORE ACTIVE appears, press B once to start and again to stop, V for Gain / 5BF, N for flats, "
         "and Right Shift for the original in-game settings."
     )
     tk.Label(root, text=footer, bg=BG, fg="#aeb4d6",

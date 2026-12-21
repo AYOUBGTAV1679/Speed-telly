@@ -36,6 +36,8 @@ jobs:
           .\gradlew.bat build --no-daemon
           if ($LASTEXITCODE -ne 0) { throw "Upstream Forge 1.8.9 core build failed" }
           $core = "build/libs/speed-telly-mod-1.7.13+forge1.8.9.jar"
+          $members = (& "$env:JAVA_HOME\bin\javap.exe" -p -classpath $core dev.sprintbridge.client.SprintBridge) -join "`n"
+          if ($members -notmatch "void standalonePanic\(\)" -or $members -notmatch "boolean latched") { throw "Standalone patches are missing from the compiled core" }
           if (!(Test-Path $core)) { throw "Compiled Speed Telly core JAR is missing" }
           Pop-Location
           Copy-Item "vendor/speed-telly-src/forge-1.8.9/$core" "camera-agent/embedded-speedtelly.jar" -Force
