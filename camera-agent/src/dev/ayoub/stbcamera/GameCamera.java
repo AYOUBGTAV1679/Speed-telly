@@ -117,11 +117,6 @@ public final class GameCamera {
             Method addUrl = gameLoader.getClass().getMethod("addURL", URL.class);
             addUrl.invoke(gameLoader, embedded.toURI().toURL());
 
-            Class<?> bridge = Class.forName("dev.sprintbridge.client.SprintBridge", true, gameLoader);
-            Method init = bridge.getDeclaredMethod("init");
-            init.setAccessible(true);
-            init.invoke(null);
-
             Class<?> handlerType = Class.forName("dev.sprintbridge.client.SpeedTellyForge", true, gameLoader);
             Object handler = handlerType.getDeclaredConstructor().newInstance();
             Method modInit = handlerType.getMethod("init",
