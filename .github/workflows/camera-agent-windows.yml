@@ -2,9 +2,9 @@ name: SpeedTelly Camera Agent - Windows
 
 on:
   push:
-    branches: ["feature/camera-agent-replay", "main"]
+    branches: ["feature/camera-agent-replay"]
     paths:
-      - "camera-agent-replay/**"
+      - "camera-agent-replay/READY"
   workflow_dispatch:
 
 permissions:
@@ -13,57 +13,87 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
-    defaults:
-      run:
-        working-directory: camera-agent-replay
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Reconstruct and extract source archive
+        shell: pwsh
+        run: |
+          $sourceDir = "camera-agent-replay-source"
+          $parts = Get-ChildItem $sourceDir -Filter "part*.b64" | Sort-Object Name
+          if ($parts.Count -ne 6) { throw "Expected 6 archive parts, found $($parts.Count)." }
+          $base64 = ($parts | ForEach-Object { (Get-Content $_.FullName -Raw).Trim() }) -join ""
+          if ($base64.Length -ne 39888) { throw "Archive payload length mismatch: $($base64.Length)." }
+          $bytes = [Convert]::FromBase64String($base64)
+          New-Item -ItemType Directory -Force -Path "camera-agent-replay/src" | Out-Null
+          [IO.File]::WriteAllBytes("camera-agent-replay/source.tar.xz", $bytes)
+          tar -tf "camera-agent-replay/source.tar.xz" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "The reconstructed source archive is invalid." }
+          tar -xf "camera-agent-replay/source.tar.xz" -C "camera-agent-replay/src"
+          if ($LASTEXITCODE -ne 0) { throw "Could not extract the source archive." }
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Set up JDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-      - name: Check source files
+
+      - name: Check required source files
         shell: pwsh
         run: |
+          $root = "camera-agent-replay/src"
           $required = @(
-            "app/speed_telly_replay.py",
-            "agent/src/dev/ayoub/replay/ReplayAgent.java",
-            "attach/src/dev/ayoub/attach/AttachHelper.java",
-            "Build-Agent.bat"
+            "$root/app/speed_telly_replay.py",
+            "$root/agent/src/dev/ayoub/replay/ReplayAgent.java",
+            "$root/attach/src/dev/ayoub/attach/AttachHelper.java",
+            "$root/Build-Agent.bat",
+            "$root/tests/test_recording.py",
+            "$root/tests/test_player_replay.py"
           )
           foreach ($file in $required) {
             if (!(Test-Path $file)) { throw "Missing required source file: $file" }
           }
+
       - name: Verify Python syntax
-        run: python -m py_compile app/speed_telly_replay.py tests/test_recording.py tests/test_player_replay.py
-      - name: Run parser and playback tests
+        run: |
+          python -m py_compile camera-agent-replay/src/app/speed_telly_replay.py camera-agent-replay/src/tests/test_recording.py camera-agent-replay/src/tests/test_player_replay.py
+
+      - name: Run replay tests
         shell: pwsh
         run: |
-          python tests/test_recording.py
-          python tests/test_player_replay.py
-      - name: Build Java Agent and Attach Helper
+          python camera-agent-replay/src/tests/test_recording.py
+          if ($LASTEXITCODE -ne 0) { throw "Recording parser tests failed." }
+          python camera-agent-replay/src/tests/test_player_replay.py
+          if ($LASTEXITCODE -ne 0) { throw "Player replay tests failed." }
+
+      - name: Build Camera Agent and Attach Helper
         shell: cmd
-        run: call Build-Agent.bat
+        run: cd camera-agent-replay\src && call Build-Agent.bat
+
       - name: Build Windows EXE
         shell: cmd
         run: |
+          cd camera-agent-replay\src
           python -m pip install --upgrade "pyinstaller>=6,<7"
           python -m PyInstaller --noconfirm --clean --onefile --windowed --name SpeedTellyReplay --distpath release --workpath build\pyinstaller --specpath build\spec --add-data "SpeedTellyCameraAgent.jar;." --add-data "AttachHelper.jar;." app\speed_telly_replay.py
-      - name: Verify output
+
+      - name: Verify EXE output
         shell: pwsh
         run: |
-          if (!(Test-Path "release/SpeedTellyReplay.exe")) { throw "EXE was not produced" }
-          Get-Item "release/SpeedTellyReplay.exe" | Format-List Name,Length
-      - name: Upload EXE artifact
+          $exe = "camera-agent-replay/src/release/SpeedTellyReplay.exe"
+          if (!(Test-Path $exe)) { throw "EXE was not produced." }
+          Get-Item $exe | Format-List Name,Length,LastWriteTime
+
+      - name: Upload Windows EXE
         uses: actions/upload-artifact@v4
         with:
           name: SpeedTellyReplay-CameraAgent-Windows
-          path: camera-agent-replay/release/SpeedTellyReplay.exe
+          path: camera-agent-replay/src/release/SpeedTellyReplay.exe
           if-no-files-found: error
           retention-days: 30
