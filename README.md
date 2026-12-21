@@ -29,7 +29,7 @@ The standalone patch is reproducible in `tools/patch_embedded_core.ps1`: it adju
 
 ## Build
 
-GitHub Actions builds the pinned upstream Forge core with Java 8, builds the Java Agent / Attach Helper with JDK 17, runs Python integration checks, and packages the two helper JARs into a one-file EXE.
+GitHub Actions builds the pinned upstream Forge core with Java 8, builds the Java Agent / Attach Helper with JDK 17, relocates the Agent's ASM classes into a private namespace to avoid conflicting with Forge's ASM runtime, runs integration checks, and packages the two helper JARs into a one-file EXE. The artifact also contains a corresponding source archive.
 
 For a local Windows build, install JDK 17 and Python 3.12, build the pinned upstream core using the documented workflow steps, place the resulting `speed-telly-mod-1.7.13+forge1.8.9.jar` at `camera-agent/embedded-speedtelly.jar`, then run:
 
