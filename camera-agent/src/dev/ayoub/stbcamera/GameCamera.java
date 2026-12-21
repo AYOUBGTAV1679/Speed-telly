@@ -135,6 +135,22 @@ public final class GameCamera {
             addUrl.invoke(gameLoader, embedded.toURI().toURL());
             embeddedLoader = gameLoader;
 
+            // The original FML coremod transformer runs too early for a late attach.
+            // Reapply its two constructor guards to the already-loaded connection GUI.
+            Class<?> connecting = Class.forName(
+                    "net.minecraft.client.multiplayer.GuiConnecting", false, gameLoader);
+            if (instrumentation == null || !instrumentation.isModifiableClass(connecting))
+                throw new IllegalStateException("GuiConnecting cannot be retransformed; server protection unavailable");
+            JoinGuardTransformer joinGuard = new JoinGuardTransformer(connecting, gameLoader);
+            instrumentation.addTransformer(joinGuard, true);
+            try {
+                instrumentation.retransformClasses(connecting);
+            } finally {
+                instrumentation.removeTransformer(joinGuard);
+            }
+            if (joinGuard.patchedConstructors() != 2)
+                throw new IllegalStateException("Could not install both original server join guards");
+
             Class<?> handlerType = Class.forName("dev.sprintbridge.client.SpeedTellyForge", true, gameLoader);
             Object handler = handlerType.getDeclaredConstructor().newInstance();
             Method modInit = handlerType.getMethod("init",
