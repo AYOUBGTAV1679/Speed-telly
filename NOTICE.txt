@@ -1,6 +1,26 @@
-Speed Telly Bridge (external controller)
-Activation scheme and segment timings are modelled on "Speed Telly" by DanielAtias
-(GPL-3.0-only): https://github.com/DanielAtiasYT/speed-telly
-This tool is a separate re-implementation that sends keyboard/mouse input to the game window.
-If you share it, keep this notice, credit DanielAtias, and share the source (GPL-3.0).
-Use only in singleplayer / your own world, or on servers whose rules allow it.
+Speed Telly Bridge — standalone EXE / dynamically attached Minecraft core
+
+This distribution embeds the Forge 1.8.9 implementation of Speed Telly 1.7.13
+from DanielAtiasYT/speed-telly, pinned at commit:
+d0a73413beb503c942275294a475cc39cfc1e728
+
+Original credits:
+- Original developer: DanielAtias
+- Playtester: GriGlow
+- Security guardian: aliaggah
+
+The embedded Speed Telly code is licensed under GNU GPL version 3 only.
+Its original LICENSE and NOTICE are retained in the embedded JAR. The
+standalone build changes the server-policy readiness check because a coremod
+cannot be registered after Forge's startup scan; the pinned blocked-host digest
+and in-game session check remain in place. The attached Agent dynamically
+loads the embedded client core into an already-running Forge 1.8.9 JVM and does
+not install a Speed Telly JAR in the instance's mods directory.
+
+The surrounding Camera Agent / launcher integration is a separate component.
+Keep this notice and provide the corresponding source and build instructions
+when redistributing the combined package. Do not imply that DanielAtias
+endorses this standalone wrapper.
+
+Upstream source and license:
+https://github.com/DanielAtiasYT/speed-telly/tree/d0a73413beb503c942275294a475cc39cfc1e728
