@@ -5,6 +5,7 @@ import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.lang.instrument.Instrumentation;
 /**
  * Reflection-only Minecraft 1.8.9 adapter. Uses the in-game Entity.setAngles
  * application path used by Speed Telly's camera routine, not Windows SendInput.
@@ -17,9 +18,12 @@ final class GameCamera {
     private static volatile Snapshot latest;
     private static volatile String error = "waiting for Minecraft";
     private static volatile Class<?> mcType;
+    private static volatile Instrumentation instrumentation;
+    private static volatile boolean mouseHookInstalled;
     private GameCamera() { }
 
-    static void start() {
+    static void start(Instrumentation inst) {
+        instrumentation = inst;
         if (!RUNNING.compareAndSet(false, true)) return;
         Thread pump = new Thread(new Runnable() {
             @Override public void run() {
@@ -29,6 +33,7 @@ final class GameCamera {
                             final Object mc = minecraft();
                             if (mc == null) PENDING.set(false);
                             else {
+                                try { installMouseHook(mc); } catch (Throwable hookError) { error = "mouse hook pending: " + hookError.getMessage(); }
                                 Runnable task = new Runnable() {
                                     @Override public void run() {
                                         try { update(mc); }
@@ -125,11 +130,46 @@ final class GameCamera {
     private static void clearMouseDelta(Object mc) {
         try {
             Field mf=field(mc.getClass(),"mouseHelper","field_71417_B");
-            Object mouse=mf==null?findMouse(mc):mf.get(mc); if(mouse==null)return;
+            Object mouse=mf==null?findMouse(mc):mf.get(mc);
+            clearMouseObject(mouse);
+        } catch(Throwable ignored) { }
+    }
+
+    /** Called immediately after vanilla MouseHelper.mouseXYChange(), matching SpeedTelly's ControlledMouse. */
+    public static void afterMouseXYChange(Object mouse) {
+        if (enabled) clearMouseObject(mouse);
+    }
+
+    private static void clearMouseObject(Object mouse) {
+        if (mouse == null) return;
+        try {
             Field dx=field(mouse.getClass(),"deltaX","field_74377_a");
             Field dy=field(mouse.getClass(),"deltaY","field_74376_b");
-            if(dx!=null)dx.setInt(mouse,0); if(dy!=null)dy.setInt(mouse,0);
+            if(dx!=null)dx.setInt(mouse,0);
+            if(dy!=null)dy.setInt(mouse,0);
         } catch(Throwable ignored) { }
+    }
+
+    private static synchronized void installMouseHook(Object mc) throws Exception {
+        if (mouseHookInstalled || instrumentation == null || !instrumentation.isRetransformClassesSupported()) return;
+        Field mf=field(mc.getClass(),"mouseHelper","field_71417_B");
+        Object mouse=mf==null?findMouse(mc):mf.get(mc);
+        if(mouse==null)return;
+        Class<?> owner=null;
+        String methodName=null;
+        for(Class<?> c=mouse.getClass();c!=null && owner==null;c=c.getSuperclass()) {
+            for(Method m:c.getDeclaredMethods()) {
+                if(m.getParameterTypes().length==0 && m.getReturnType()==Void.TYPE
+                        && ("mouseXYChange".equals(m.getName()) || "func_74374_c".equals(m.getName()))) {
+                    owner=c; methodName=m.getName(); break;
+                }
+            }
+        }
+        if(owner==null) { error="MouseHelper.mouseXYChange method was not found"; return; }
+        String internalName=owner.getName().replace('.', '/');
+        instrumentation.addTransformer(new MouseHelperTransformer(internalName,methodName),true);
+        instrumentation.retransformClasses(owner);
+        mouseHookInstalled=true;
     }
     private static Object findMouse(Object mc) {
         for(Field f:fields(mc.getClass()))try{f.setAccessible(true);Object v=f.get(mc);
