@@ -41,4 +41,5 @@ assert "embedded-speedtelly.jar" in JAVA
 assert "CORE_STATUS" in (
     ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java"
 ).read_text(encoding="utf-8")
-\nprint("Camera Agent integration checks passed.")
+
+print("Camera Agent integration checks passed.")
