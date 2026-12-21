@@ -28,6 +28,8 @@ public final class GameCamera {
     private static volatile boolean coreAttached;
     private static volatile String coreState = "WAITING_FOR_WORLD";
     private static volatile long coreRetryAt;
+    private static volatile ClassLoader embeddedLoader;
+    private static final AtomicBoolean CORE_PANIC_REQUESTED = new AtomicBoolean(false);
     private GameCamera() { }
 
     static void start(Instrumentation inst) {
@@ -98,8 +100,23 @@ public final class GameCamera {
             double[] target = targetNow(); applyLook(player, (float)target[0], (float)target[1]);
         }
         latest = snapshot(player, screen, ++sequence); error = "connected";
-        if (!screen && player != null) installEmbeddedSpeedTelly(mc);
+        if (!screen && player != null) {
+            installEmbeddedSpeedTelly(mc);
+            serviceCorePanic();
+        }
     }
+    static void requestCorePanic() { CORE_PANIC_REQUESTED.set(true); }
+
+    private static void serviceCorePanic() {
+        if (!CORE_PANIC_REQUESTED.compareAndSet(true, false) || !coreAttached || embeddedLoader == null) return;
+        try {
+            Class<?> bridge = Class.forName("dev.sprintbridge.client.SprintBridge", true, embeddedLoader);
+            bridge.getMethod("standalonePanic").invoke(null);
+        } catch (Throwable ex) {
+            coreState = "PANIC_ERROR:" + ex.getClass().getSimpleName() + ":" + String.valueOf(ex.getMessage());
+        }
+    }
+
     /** Status of the original Speed Telly 1.7.13 Forge core embedded in this Agent. */
     static String embeddedCoreStatus() {
         return "CORE|" + coreState.replace('|', '/').replace('\n', ' ').replace('\r', ' ');
@@ -116,6 +133,7 @@ public final class GameCamera {
             File embedded = extractEmbeddedCore();
             Method addUrl = gameLoader.getClass().getMethod("addURL", URL.class);
             addUrl.invoke(gameLoader, embedded.toURI().toURL());
+            embeddedLoader = gameLoader;
 
             Class<?> handlerType = Class.forName("dev.sprintbridge.client.SpeedTellyForge", true, gameLoader);
             Object handler = handlerType.getDeclaredConstructor().newInstance();
