@@ -8,7 +8,7 @@ SERVER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "Camer
 TRANSFORMER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "MouseHelperTransformer.java").read_text(encoding="utf-8")\nJOIN_GUARD = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "JoinGuardTransformer.java").read_text(encoding="utf-8")
 BUILD = (ROOT / ".github" / "workflows" / "build.yml").read_text(encoding="utf-8")
 AGENT_BUILD = (ROOT / "camera-agent" / "Build-CameraAgent.bat").read_text(encoding="utf-8")
-ASM_RULES = (ROOT / "camera-agent" / "asm-relocation-rules.txt").read_text(encoding="utf-8")
+RELOCATOR = (ROOT / "camera-agent" / "RelocateAsm.java").read_text(encoding="utf-8")
 PATCH = (ROOT / "tools" / "patch_embedded_core.ps1").read_text(encoding="utf-8")
 REQUIREMENTS = (ROOT / "requirements.txt").read_text(encoding="utf-8")
 
@@ -56,9 +56,9 @@ assert "rotationYawHead" in JAVA and "prevRotationYawHead" in JAVA
 assert "clearMouseDelta" in JAVA
 assert "afterMouseXYChange" in JAVA
 assert "ClassFileTransformer" in TRANSFORMER
-assert "org.objectweb.asm.** dev.ayoub.stbcamera.asm.@1" in ASM_RULES
-assert "jarjar-1.4.jar process" in AGENT_BUILD
-assert "CameraAgent-unshaded.jar" in AGENT_BUILD
+assert "ClassRemapper" in RELOCATOR and "dev/ayoub/stbcamera/asm/" in RELOCATOR
+assert "RelocateAsm CameraAgent-unshaded.jar CameraAgent.jar" in AGENT_BUILD
+assert "asm-commons-9.7.1.jar" in AGENT_BUILD
 
 assert "afterMouseXYChange" in TRANSFORMER
 
