@@ -10,7 +10,7 @@ Windows controller for Minecraft Java 1.8.9. The camera path is now applied **in
 4. Confirm the log reports that the Camera Agent is connected.
 5. Keep F3 visible for live position / target-face validation, arm the application, then hold **B** to run the configured bridge movement. Release B to stop; **End** or PANIC releases held inputs and camera ownership.
 
-The Agent applies the same core look operation as Speed Telly's `SprintBridge.applyLook`: calculate yaw/pitch deltas and call the Minecraft player's `setAngles` path at the game's normal 0.15-degree scale, then synchronize `rotationYawHead` / `prevRotationYawHead`. It drains MouseHelper deltas while it owns the camera so physical mouse movement does not fight the automated view.
+The Agent applies the same core look operation as Speed Telly's `SprintBridge.applyLook`: calculate yaw/pitch deltas and call the Minecraft player's `setAngles` path at the game's normal 0.15-degree scale, then synchronize `rotationYawHead` / `prevRotationYawHead`. A small runtime transformer adds the same post-read suppression used by SpeedTelly's ControlledMouse: it clears MouseHelper deltas immediately after vanilla reads them while the Agent owns the camera.
 
 ## Standalone agent requirements
 
