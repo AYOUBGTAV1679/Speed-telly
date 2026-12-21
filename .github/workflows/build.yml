@@ -38,6 +38,7 @@ jobs:
           Set-Content -Path $policy -Value $source -NoNewline
           $bridge = "vendor/speed-telly-src/forge-1.8.9/src/main/java/dev/sprintbridge/client/SprintBridge.java"
           $bridgeSource = Get-Content $bridge -Raw
+          $bridgeSource = $bridgeSource.Replace("`r`n", "`n")
           $field = "    private static boolean missThisSegment, missedClick;"
           if (!$bridgeSource.Contains($field)) { throw "SprintBridge panic field anchor was not found" }
           $bridgeSource = $bridgeSource.Replace($field, $field + "`r`n    private static boolean standalonePanic;")
@@ -65,6 +66,8 @@ jobs:
                   return runner != null && runner == client.thePlayer && world == client.theWorld && activeWorld(client);
               }
           '@
+          $held = $held.Replace("`r`n", "`n")
+          $heldReplacement = $heldReplacement.Replace("`r`n", "`n")
           if (!$bridgeSource.Contains($held)) { throw "SprintBridge held() method anchor was not found" }
           $updatedBridge = $bridgeSource.Replace($held, $heldReplacement)
           if ($updatedBridge -eq $bridgeSource) { throw "SprintBridge held() panic patch failed" }
