@@ -621,6 +621,15 @@ class CameraAgentClient:
     def connected(self):
         return self._request("PING", 0.35) == "PONG|1.0"
 
+    def core_status(self):
+        """Return the load state of the complete embedded Speed Telly game core."""
+        raw = self._request("CORE_STATUS", 0.5)
+        if raw and raw.startswith("CORE|"):
+            parts = raw.split("|", 2)
+            return (parts[1], parts[2] if len(parts) > 2 else "")
+        self.last_error = raw or "Embedded Speed Telly core is not responding"
+        return None
+
     def attach(self):
         agent = _camera_resource("CameraAgent.jar")
         if not os.path.isfile(agent):
@@ -1482,14 +1491,20 @@ class Engine(threading.Thread):
             if self.test_request: self.test_request = False; self.test_turn()
             if self.calib_request: self.calib_request = False; self.auto_calibrate()
             if self.armed and self.b.game_foreground() and self.phys("key_main"):
-                if not self.camera.connected():
+                native = self.camera.core_status() if self.camera.connected() else None
+                if not native or native[0] != "ACTIVE":
+                    state = native[1] if native else self.camera.last_error
                     if not self._camera_error_reported:
-                        self.log("B blocked: attach Camera Agent first; no Windows mouse movement fallback is enabled.")
+                        self.log("B blocked: the complete embedded Speed Telly core is not active yet. " + str(state))
                         self._camera_error_reported = True
                     time.sleep(0.02)
                     continue
-                self.session()
-                while self.phys("key_main") and not self.quit: time.sleep(0.02)
+                if self._camera_error_reported:
+                    self.log("Native Speed Telly 1.7.13 core is active. B/V/N and the original in-game controls are handled inside Minecraft.")
+                    self._camera_error_reported = False
+                # Do not run the old external macro in parallel. The original
+                # Forge core receives B directly and owns camera, movement and use timing.
+                while self.phys("key_main") and not self.quit: time.sleep(0.004)
             time.sleep(0.004)
         if self.screen_reader is not None:
             self.screen_reader.stop()
