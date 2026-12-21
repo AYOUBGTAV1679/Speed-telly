@@ -1,0 +1,1 @@
+Source archive payload is complete. The Windows workflow reconstructs the source, runs parser/player tests, builds the Java Agent and Attach Helper, then packages the replay app as a Windows EXE.
