@@ -36,6 +36,33 @@ jobs:
           if (!$source.Contains($guard)) { throw "Expected upstream server-guard check was not found" }
           $source = $source.Replace($guard, "// Standalone attach occurs after Forge coremod discovery; the pinned host-list digest remains verified.")
           Set-Content -Path $policy -Value $source -NoNewline
+          $bridge = "vendor/speed-telly-src/forge-1.8.9/src/main/java/dev/sprintbridge/client/SprintBridge.java"
+          $bridgeSource = Get-Content $bridge -Raw
+          $field = "    private static boolean missThisSegment, missedClick;"
+          if (!$bridgeSource.Contains($field)) { throw "SprintBridge panic field anchor was not found" }
+          $bridgeSource = $bridgeSource.Replace($field, $field + "`r`n    private static boolean standalonePanic;")
+          $heldPattern = '(?s)    public static boolean held\(\) \{\r?\n        Minecraft client = Minecraft.getMinecraft\(\);\r?\n        return runner != null && runner == client.thePlayer && world == client.theWorld && activeWorld\(client\);\r?\n    \}'
+          $heldReplacement = @'
+              public static void standalonePanic() {
+                  standalonePanic = true;
+                  Minecraft client = Minecraft.getMinecraft();
+                  try { UseClick.release(client); } catch (Throwable ignored) { }
+                  FINISH.reset();
+                  clear();
+                  MovementKeys.update(client);
+              }
+              public static boolean held() {
+                  Minecraft client = Minecraft.getMinecraft();
+                  if (standalonePanic) {
+                      if (activate == null || !activate.isKeyDown()) standalonePanic = false;
+                      else return false;
+                  }
+                  return runner != null && runner == client.thePlayer && world == client.theWorld && activeWorld(client);
+              }
+          '@
+          $updatedBridge = [regex]::Replace($bridgeSource, $heldPattern, $heldReplacement.TrimStart(), 1)
+          if ($updatedBridge -eq $bridgeSource) { throw "SprintBridge held() panic patch failed" }
+          Set-Content -Path $bridge -Value $updatedBridge -NoNewline
           Push-Location "vendor/speed-telly-src/forge-1.8.9"
           .\gradlew.bat build --no-daemon
           if ($LASTEXITCODE -ne 0) { throw "Upstream Forge 1.8.9 core build failed" }
