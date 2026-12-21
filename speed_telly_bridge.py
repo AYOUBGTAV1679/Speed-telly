@@ -1,25 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-SPEED TELLY BRIDGE - Windows Controller
-External (open-loop) controller for Minecraft 1.8.9 (Lunar Client / vanilla).
-Drives the game window with keyboard + mouse input. Nothing is injected into the game.
+SPEED TELLY BRIDGE — standalone launcher for the embedded Speed Telly 1.7.13 core.
 
-Activation scheme and segment timings follow the Speed Telly mod by DanielAtias
-(GPL-3.0-only, https://github.com/DanielAtiasYT/speed-telly): hold B = start (4BF opener),
-hold V at start = 5BF opener, hold N = flats, V = speed-4, ] = turn direction.
-This file is a separate re-implementation that sends timed inputs; see NOTICE.txt.
-
-Intended for singleplayer / your own private world or a server whose owner allows it.
+The EXE attaches a Java Agent to a running Minecraft 1.8.9 + Forge client, loads
+the original Speed Telly gameplay core from the Agent bundle, and registers it
+in memory. Nothing is installed in the instance's mods directory. All movement,
+camera, placement timing, settings, presets and key handling remain in the
+original in-game core. This Python UI only attaches, reports status and sends
+an emergency-stop request.
 """
 from __future__ import annotations
 import glob, json, math, os, queue, random, re, shutil, socket, subprocess, sys, threading, time
-from screen_aim import (
-    ScreenStateReader, aim_candidates as screen_aim_candidates,
-    cardinal_from_yaw, face_for as screen_face_for,
-    validate_face as screen_validate_face,
-)
-
 IS_WIN = sys.platform.startswith("win")
 APP_NAME = "SPEED TELLY BRIDGE \u2014 Windows Controller"
 CFG_PATH = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0] or __file__)), "speed_telly_bridge.json")
@@ -1550,85 +1542,169 @@ def save_cfg(cfg):
 def main():
     import tkinter as tk
     from tkinter import ttk
-    cfg = load_cfg(); q = queue.Queue()
-    backend = Win32Backend() if IS_WIN else Backend()
-    eng = Engine(backend, cfg, lambda m: q.put(m)); eng.start()
 
-    BG, PANEL, FG, ACC, OK = "#0d0e22", "#171a3a", "#e8e8ff", "#8b7bff", "#7dffb0"
-    root = tk.Tk(); root.title(APP_NAME); root.configure(bg=BG); root.geometry("640x780")
-    st = ttk.Style(); st.theme_use("clam")
-    st.configure("TFrame", background=BG); st.configure("TLabel", background=BG, foreground=FG)
-    st.configure("TLabelframe", background=BG, foreground=ACC); st.configure("TLabelframe.Label", background=BG, foreground=ACC)
-    st.configure("TButton", background=PANEL, foreground=FG, padding=6)
-    st.configure("TCheckbutton", background=BG, foreground=FG); st.configure("TRadiobutton", background=BG, foreground=FG)
+    messages = queue.Queue()
+    client = CameraAgentClient(lambda message: messages.put(message))
+    state = {"agent": None, "core": None, "attaching": False, "closing": False}
 
-    tk.Label(root, text="SPEED TELLY  BRIDGE", bg=BG, fg=FG, font=("Segoe UI", 20, "bold")).pack(pady=(10, 0))
-    tk.Label(root, text="Windows Controller (external)", bg=BG, fg=ACC).pack()
-    tk.Label(root, text="DIRECT CAMERA AGENT: no JAR in mods. Attach after entering a Minecraft 1.8.9 world; keep F3 visible for block/face checks.",
-             bg=BG, fg="#ffcf70", wraplength=600, justify="center").pack(padx=14, pady=(5, 2))
-    status = tk.Label(root, text="", bg=PANEL, fg=OK, font=("Segoe UI", 11, "bold"), anchor="w", padx=10, pady=8)
-    status.pack(fill="x", padx=12, pady=8)
+    BG = "#101326"
+    PANEL = "#1a2039"
+    FG = "#edf0ff"
+    ACCENT = "#9b8cff"
+    GREEN = "#7cf0b0"
+    WARNING = "#ffca72"
+    RED = "#ff7f91"
 
-    vars_ = {}
-    def var(name, kind=str):
-        v = (tk.StringVar if kind is str else tk.DoubleVar)(value=cfg[name]); vars_[name] = (v, kind); return v
+    root = tk.Tk()
+    root.title(APP_NAME)
+    root.configure(bg=BG)
+    root.geometry("700x540")
+    root.minsize(620, 480)
 
-    def push(*_):
-        for k, (v, kind) in vars_.items():
-            try: cfg[k] = kind(v.get()) if kind is not str else v.get()
-            except Exception: pass
-        cfg["cps_min"], cfg["cps_max"] = min(cfg["cps_min"], cfg["cps_max"]), max(cfg["cps_min"], cfg["cps_max"])
-        save_cfg(cfg)
+    style = ttk.Style()
+    style.theme_use("clam")
+    style.configure("TFrame", background=BG)
+    style.configure("TLabel", background=BG, foreground=FG)
+    style.configure("TButton", background=PANEL, foreground=FG, padding=8)
+    style.configure("TLabelFrame", background=BG, foreground=ACCENT)
+    style.configure("TLabelFrame.Label", background=BG, foreground=ACCENT)
 
-    top = ttk.Frame(root); top.pack(fill="x", padx=12)
-    armed = tk.BooleanVar(value=False)
-    def toggle_arm(): eng.armed = armed.get(); q.put("ARMED - attach Camera Agent, then hold %s" % cfg["key_main"] if eng.armed else "disarmed")
-    ttk.Checkbutton(top, text="ARMED", variable=armed, command=toggle_arm).pack(side="left")
-    ttk.Button(top, text="Attach Camera (no mod)", command=eng.attach_camera).pack(side="left", padx=6)
-    ttk.Button(top, text="Focus Minecraft", command=lambda: setattr(eng, "focus_request", True)).pack(side="left", padx=6)
-    ttk.Button(top, text="Test camera 180°", command=lambda: setattr(eng, "test_request", True)).pack(side="left")
-    ttk.Button(top, text="Camera check", command=lambda: setattr(eng, "calib_request", True)).pack(side="left", padx=6)
-    ttk.Button(top, text="PANIC", command=lambda: (setattr(eng, "panic", True), eng.release_all())).pack(side="right")
+    tk.Label(root, text="SPEED TELLY", bg=BG, fg=FG,
+             font=("Segoe UI", 23, "bold")).pack(pady=(15, 0))
+    tk.Label(root, text="Standalone EXE • No Speed Telly JAR in mods",
+             bg=BG, fg=ACCENT, font=("Segoe UI", 10, "bold")).pack(pady=(0, 12))
 
-    def row(parent, label, name, values=None, kind=str, width=8):
-        f = ttk.Frame(parent); f.pack(fill="x", pady=1)
-        ttk.Label(f, text=label, width=24).pack(side="left")
-        v = var(name, kind)
-        w = ttk.Combobox(f, textvariable=v, values=values, width=width) if values else ttk.Entry(f, textvariable=v, width=width)
-        w.pack(side="left"); v.trace_add("write", push)
+    note = ("Minecraft 1.8.9 + Forge 11.15.1.2318 is required. Open the game, "
+            "enter a world, then attach. The original in-game B / V / N controls, "
+            "camera paths, block placement logic and Right Shift settings screen are used.")
+    tk.Label(root, text=note, bg=BG, fg=WARNING, wraplength=650,
+             justify="center").pack(padx=18, pady=(0, 12))
 
-    keys = sorted(VK, key=lambda k: (len(k) > 1, k))
-    lf = ttk.LabelFrame(root, text="Activation (same layout as the mod)"); lf.pack(fill="x", padx=12, pady=6)
-    row(lf, "Hold = start (4BF opener)", "key_main", keys); row(lf, "Hold at start = 5BF opener / V = speed-4", "key_gain", keys)
-    row(lf, "Hold = flats", "key_flats", keys); row(lf, "Toggle turn direction", "key_direction", keys); row(lf, "Panic (release everything)", "key_panic", keys)
-    vis_var = tk.BooleanVar(value=bool(cfg.get("vision", True)))
-    ttk.Checkbutton(root, text="Extra visual pitch assist (F3 face aiming runs separately)", variable=vis_var,
-                    command=lambda: (cfg.__setitem__("vision", vis_var.get()), save_cfg(cfg))).pack(anchor="w", padx=14)
-    lf = ttk.LabelFrame(root, text="Clicks"); lf.pack(fill="x", padx=12, pady=6)
-    row(lf, "CPS min", "cps_min", kind=float); row(lf, "CPS max", "cps_max", kind=float)
-    lf = ttk.LabelFrame(root, text="Mouse / turn"); lf.pack(fill="x", padx=12, pady=6)
-    ttk.Label(lf, text="Camera is controlled in degrees inside Minecraft; Windows mouse sensitivity is not used.").pack(anchor="w")
-    row(lf, "Turn angle (deg)", "turn_deg", kind=float); row(lf, "Run-up before first jump (ms)", "runup_ms", kind=float)
-    f = ttk.Frame(lf); f.pack(fill="x")
-    ttk.Label(f, text="Turn direction", width=24).pack(side="left"); dv = var("direction")
-    for t in ("right", "left"): ttk.Radiobutton(f, text=t, value=t, variable=dv, command=push).pack(side="left")
-    lf = ttk.LabelFrame(root, text="Segment length (ticks, 20 ticks = 1 s)"); lf.pack(fill="x", padx=12, pady=6)
-    for lab, nm in (("4BF opener", "t_opener4"), ("5BF opener", "t_opener5"), ("Flat", "t_flat"), ("Speed", "t_speed"), ("Speed-4", "t_speed4")):
-        row(lf, lab, nm, kind=float)
-    logbox = tk.Text(root, height=9, bg=PANEL, fg=FG, bd=0, font=("Consolas", 9)); logbox.pack(fill="both", expand=True, padx=12, pady=8)
-    tk.Label(root, text="Based on Speed Telly by DanielAtias (GPL-3.0). Use only where it is allowed.", bg=BG, fg="#6d6f99", font=("Segoe UI", 8)).pack(pady=(0, 6))
+    status_box = tk.Frame(root, bg=PANEL, padx=14, pady=12)
+    status_box.pack(fill="x", padx=16, pady=6)
+    agent_label = tk.Label(status_box, text="Agent: not attached", bg=PANEL,
+                           fg=WARNING, font=("Segoe UI", 11, "bold"), anchor="w")
+    agent_label.pack(fill="x")
+    core_label = tk.Label(status_box, text="Speed Telly core: waiting", bg=PANEL,
+                          fg=WARNING, font=("Segoe UI", 11, "bold"), anchor="w")
+    core_label.pack(fill="x", pady=(5, 0))
+    telemetry_label = tk.Label(status_box, text="Player: —", bg=PANEL, fg=FG,
+                                font=("Consolas", 9), anchor="w")
+    telemetry_label.pack(fill="x", pady=(7, 0))
 
-    def tick():
-        while not q.empty():
-            m = q.get()
-            if m.startswith("@scale="):
-                vars_["mouse_scale"][0].set(float(m[7:])); save_cfg(cfg); continue
-            logbox.insert("end", m + "\n"); logbox.see("end")
-        if backend.hwnd: status.config(text="Connected: " + backend.title, fg=OK)
-        else: status.config(text="Minecraft / Lunar Client window not found", fg="#ff8f8f")
-        root.after(150, tick)
-    tick()
-    root.protocol("WM_DELETE_WINDOW", lambda: (setattr(eng, "quit", True), eng.release_all(), save_cfg(cfg), root.destroy()))
+    controls = tk.Frame(root, bg=BG)
+    controls.pack(fill="x", padx=16, pady=10)
+
+    def log(message):
+        log_box.configure(state="normal")
+        log_box.insert("end", message + "\n")
+        log_box.see("end")
+        log_box.configure(state="disabled")
+
+    def attach_worker():
+        try:
+            messages.put("ATTACH|" + client.attach())
+        except Exception as exc:
+            messages.put("ERROR|Attach failed: " + str(exc))
+        finally:
+            messages.put("ATTACH_DONE")
+
+    def attach():
+        if state["attaching"]:
+            return
+        state["attaching"] = True
+        attach_button.configure(state="disabled")
+        log("Looking for the Minecraft / Forge Java process…")
+        threading.Thread(target=attach_worker, name="SpeedTellyAttach",
+                         daemon=True).start()
+
+    def panic_worker():
+        try:
+            ok = client.panic_core()
+            messages.put("PANIC|" + ("Emergency stop requested in Minecraft." if ok
+                                     else "Agent is not connected; nothing was sent."))
+        except Exception as exc:
+            messages.put("ERROR|PANIC failed: " + str(exc))
+
+    def panic():
+        threading.Thread(target=panic_worker, name="SpeedTellyPanic",
+                         daemon=True).start()
+
+    attach_button = ttk.Button(controls, text="Attach to Minecraft", command=attach)
+    attach_button.pack(side="left", padx=(0, 8))
+    ttk.Button(controls, text="PANIC — Emergency Stop", command=panic).pack(side="left")
+
+    log_frame = ttk.LabelFrame(root, text="Activity")
+    log_frame.pack(fill="both", expand=True, padx=16, pady=(4, 10))
+    log_box = tk.Text(log_frame, height=12, bg=PANEL, fg=FG, bd=0,
+                      font=("Consolas", 9), wrap="word", padx=10, pady=8,
+                      state="disabled")
+    log_box.pack(fill="both", expand=True, padx=6, pady=6)
+
+    footer = ("After CORE ACTIVE appears, use B to start, V for the Gain / speed options, "
+              "N for flats, and Right Shift for the original in-game settings.")
+    tk.Label(root, text=footer, bg=BG, fg="#aeb4d6",
+             wraplength=650, justify="center", font=("Segoe UI", 9)).pack(pady=(0, 10))
+
+    def poll():
+        if state["closing"]:
+            return
+        while not messages.empty():
+            message = messages.get()
+            if message == "ATTACH_DONE":
+                state["attaching"] = False
+                attach_button.configure(state="normal")
+            elif message.startswith("ATTACH|"):
+                log(message.split("|", 1)[1])
+            elif message.startswith("ERROR|"):
+                log(message.split("|", 1)[1])
+            elif message.startswith("PANIC|"):
+                log(message.split("|", 1)[1])
+            else:
+                log(message)
+
+        connected = client.connected()
+        if connected:
+            agent_label.configure(text="Agent: attached to Minecraft", fg=GREEN)
+            core = client.core_status()
+            core_state = core[0] if core else "DISCONNECTED"
+            if core_state == "ACTIVE":
+                core_label.configure(text="Speed Telly core: ACTIVE", fg=GREEN)
+            elif core_state.startswith("ERROR") or core_state.startswith("PANIC_ERROR"):
+                core_label.configure(text="Speed Telly core: " + core_state, fg=RED)
+            else:
+                core_label.configure(text="Speed Telly core: " + core_state.replace("_", " ").lower(),
+                                     fg=WARNING)
+            telemetry = client.status()
+            if telemetry:
+                telemetry_label.configure(
+                    text="Player  X={:.2f}  Y={:.2f}  Z={:.2f}   Yaw={:.1f}°  Pitch={:.1f}°".format(
+                        telemetry["x"], telemetry["y"], telemetry["z"],
+                        telemetry["yaw"], telemetry["pitch"])
+                )
+            if core_state != state["core"]:
+                state["core"] = core_state
+                if core_state == "ACTIVE":
+                    log("Native Speed Telly 1.7.13 is loaded. The original in-game controls are ready.")
+                elif core_state.startswith("ERROR"):
+                    log("Native core error: " + core_state)
+        else:
+            agent_label.configure(text="Agent: not attached", fg=WARNING)
+            core_label.configure(text="Speed Telly core: waiting for attachment", fg=WARNING)
+            telemetry_label.configure(text="Player: —")
+            state["core"] = None
+        root.after(400, poll)
+
+    def close():
+        state["closing"] = True
+        try:
+            client.close()
+        except Exception:
+            pass
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", close)
+    poll()
     root.mainloop()
 
 
