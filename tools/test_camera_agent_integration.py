@@ -21,6 +21,10 @@ assert "self.camera.connected()" in engine_text
 assert "setAngles" in JAVA or "func_70082_c" in JAVA
 assert "rotationYawHead" in JAVA and "prevRotationYawHead" in JAVA
 assert "clearMouseDelta" in JAVA
+assert "afterMouseXYChange" in JAVA
+TRANSFORMER = (ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "MouseHelperTransformer.java").read_text(encoding="utf-8")
+assert "ClassFileTransformer" in TRANSFORMER
+assert "afterMouseXYChange" in TRANSFORMER
 assert 'new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"))' in (
     ROOT / "camera-agent" / "src" / "dev" / "ayoub" / "stbcamera" / "CameraServer.java"
 ).read_text(encoding="utf-8")
