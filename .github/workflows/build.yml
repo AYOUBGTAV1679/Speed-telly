@@ -54,26 +54,14 @@ jobs:
           if (!(Test-Path "camera-agent\CameraAgent.jar")) { throw "CameraAgent.jar missing" }
           if (!(Test-Path "camera-agent\AttachHelper.jar")) { throw "AttachHelper.jar missing" }
           if (!(Test-Path "camera-agent\embedded-speedtelly.jar")) { throw "Embedded Speed Telly core missing" }
-      - name: Install Tesseract OCR runtime
-        shell: pwsh
+      - name: Test launcher and native integration
         run: |
-          choco install tesseract --yes --no-progress
-          $source = "C:\Program Files\Tesseract-OCR"
-          if (!(Test-Path "$source\tesseract.exe")) { throw "Tesseract installation was not found" }
-          New-Item -ItemType Directory -Force -Path "vendor\tesseract" | Out-Null
-          Copy-Item "$source\*" "vendor\tesseract" -Recurse -Force
-          if (!(Test-Path "vendor\tesseract\tessdata\eng.traineddata")) { throw "English tessdata missing" }
-      - name: Test source and OCR runtime
-        run: |
-          python -m pip install -r requirements.txt pyinstaller
-          python -m py_compile speed_telly_bridge.py screen_aim.py tools/test_screen_aim.py tools/test_screen_ocr.py
-          python -c "import mss, numpy, pytesseract, PIL; print('deps ok', numpy.__version__)"
-          python tools/test_screen_aim.py
-          python tools/test_screen_ocr.py
+          python -m pip install pyinstaller
+          python -m py_compile speed_telly_bridge.py tools/test_camera_agent_integration.py
           python tools/test_camera_agent_integration.py
       - name: Build
         run: |
-          python -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --hidden-import mss --hidden-import numpy --hidden-import pytesseract --collect-submodules mss --collect-all PIL --add-data "vendor/tesseract;vendor/tesseract" --add-data "camera-agent/CameraAgent.jar;camera-agent" --add-data "camera-agent/AttachHelper.jar;camera-agent" speed_telly_bridge.py
+          python -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --add-data "camera-agent/CameraAgent.jar;camera-agent" --add-data "camera-agent/AttachHelper.jar;camera-agent" speed_telly_bridge.py
       - uses: actions/upload-artifact@v4
         with:
           name: SpeedTellyBridge-exe
