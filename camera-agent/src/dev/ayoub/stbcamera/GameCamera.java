@@ -51,7 +51,7 @@ final class GameCamera {
         if (s != null && s.ready) { targetYaw = s.yaw; targetPitch = s.pitch; targetValid = true; }
         enabled = true;
     }
-    static synchronized void disable() { enabled = false; turnDuration = 0L; }
+    static synchronized void disable() { enabled = false; targetValid = false; turnDuration = 0L; }
     static synchronized void reset() { targetValid = false; turnDuration = 0L; }
     static synchronized void rotate(double yaw, double pitch) {
         Snapshot s = latest;
