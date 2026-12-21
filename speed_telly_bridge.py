@@ -31,6 +31,14 @@ SCAN = {"Q": 0x10, "W": 0x11, "E": 0x12, "R": 0x13, "T": 0x14, "Y": 0x15, "U": 0
         "L": 0x26, "Z": 0x2C, "X": 0x2D, "C": 0x2E, "V": 0x2F, "B": 0x30, "N": 0x31, "M": 0x32,
         "SPACE": 0x39, "LCTRL": 0x1D, "LSHIFT": 0x2A, "TAB": 0x0F}
 
+def macro_keys():
+    """name -> (virtual key, scan code) of the keys the macro recorder watches."""
+    keys = {n: (VK[n], sc) for n, sc in SCAN.items() if n in VK}
+    keys.update({"SPACE": (0x20, 0x39), "LSHIFT": (0xA0, 0x2A), "LCTRL": (0xA2, 0x1D), "TAB": (0x09, 0x0F)})
+    for i in range(1, 10): keys[str(i)] = (0x30 + i, 0x01 + i)
+    return keys
+
+
 DEFAULTS = {
     # activation (same defaults as the mod)
     "key_main": "B", "key_flats": "N", "key_gain": "V", "key_direction": "]", "key_panic": "END",
@@ -41,6 +49,9 @@ DEFAULTS = {
     # mouse
     "sens": 0.5,          # vanilla options.txt mouseSensitivity (0.5 = 100%)
     "mouse_scale": 1.0,   # fine tune with the "Test 180" button
+    "macro_mode": False,    # key_main plays YOUR recorded movement from the start instead of the bridge logic
+    "macro_path": "",
+    "key_record_stop": 0x78,  # F9 stops a macro recording
     "copy_mod": False,      # copy the movement recorded from the original mod (Record mod, then tick this)
     "profile_path": "",
     "align_yaw": True,      # face the bridge axis exactly at the start of a sequence
@@ -376,6 +387,7 @@ class Backend:
     def key(self, scan, down): self.events.append((time.perf_counter(), "key", scan, down))
     def mouse_move(self, dx, dy): self.events.append((time.perf_counter(), "move", dx, dy))
     def mouse_button(self, down): self.events.append((time.perf_counter(), "rmb", down))
+    def mouse_button_left(self, down): self.events.append((time.perf_counter(), "lmb", down))
     def phys_down(self, vk): return vk in self.phys
 
 
@@ -485,6 +497,10 @@ if IS_WIN:
             i = INPUT(type=0); i.mi = MOUSEINPUT(0, 0, 0, 0x0008 if down else 0x0010, 0, 0)
             self._send(i)
 
+        def mouse_button_left(self, down):
+            i = INPUT(type=0); i.mi = MOUSEINPUT(0, 0, 0, 0x0002 if down else 0x0004, 0, 0)
+            self._send(i)
+
         def phys_down(self, vk):
             return bool(U32.GetAsyncKeyState(vk) & 0x8000)
 
@@ -504,6 +520,7 @@ class Engine(threading.Thread):
         self.link = LinkReader(int(cfg.get("link_port", 25577))); self.link.start()
         self.yaw_ref = None; self._link_state = None; self.ledge = None; self.outward = None; self.start_y = None
         self.profile = None; self.rec_toggle = False; self.recording = False; self.load_profile()
+        self.macro = None; self.macro_rec_request = False; self.macro_stop = False; self.macro_recording = False; self.load_macro()
 
     # --- helpers
     def cpd(self):
@@ -539,6 +556,101 @@ class Engine(threading.Thread):
         while (dx or dy) and not self.panic:
             sx = max(-chunk, min(chunk, dx)); sy = max(-chunk, min(chunk, dy))
             self.b.mouse_move(sx, sy); dx -= sx; dy -= sy; time.sleep(0.002)
+
+    # --- MACRO: record my own play (keys, mouse buttons, camera from the game link), then replay it all on one key
+    def _macro_dir(self):
+        d = os.path.join(os.path.expanduser("~"), "stb_macros"); os.makedirs(d, exist_ok=True); return d
+
+    def load_macro(self):
+        try:
+            path = self.cfg.get("macro_path") or os.path.join(self._macro_dir(), "current.json")
+            with open(path, "r", encoding="utf-8") as f: m = json.load(f)
+            self.macro = m if m and m.get("cam") and m.get("dur", 0) > 0.5 else None
+        except Exception:
+            self.macro = None
+
+    def raw_key(self, scan, down):
+        if (scan in self.down) != down:
+            self.b.key(scan, down); (self.down.add if down else self.down.discard)(scan)
+
+    def macro_record(self):
+        if self.link.angles() is None:
+            self.log("Macro: no game link. Start the game with the StbLink mod (GAME LINK: connected) first."); return
+        self.log("Macro: recording starts in 3 s. Go to the game and play. Stop with F9 (or the Record button again)."); self.macro_stop = False
+        self.b.refresh(); self.b.focus_game(); self.sleep(3.0)
+        a0 = self.link.angles()
+        if a0 is None: self.log("Macro: lost the game link."); return
+        yaw0 = a0[0]; keys = macro_keys()
+        excl = {str(self.cfg[k]).upper() for k in ("key_main", "key_panic", "key_direction")}
+        keys = {n: v for n, v in keys.items() if n not in excl}
+        ks = {n: False for n in keys}; bs = {"L": False, "R": False}; ev_k, ev_b, cam = [], [], []; last = None
+        self.macro_recording = True; self.log("Macro: RECORDING ...")
+        t0 = time.perf_counter()
+        while not self.quit and not self.macro_stop and not self.b.phys_down(int(self.cfg.get("key_record_stop", 0x78))) and not self.phys("key_panic"):
+            t = time.perf_counter() - t0; fg = self.b.game_foreground()
+            for n, (vk, sc) in keys.items():
+                d = bool(fg and self.b.phys_down(vk))
+                if d != ks[n]: ks[n] = d; ev_k.append([round(t, 4), sc, int(d)])
+            for n, vk in (("L", 1), ("R", 2)):
+                d = bool(fg and self.b.phys_down(vk))
+                if d != bs[n]: bs[n] = d; ev_b.append([round(t, 4), n, int(d)])
+            a = self.link.angles(0.3)
+            if a and a[3] != last: last = a[3]; cam.append([round(t, 4), round(a[0] - yaw0, 3), round(a[1], 3)])
+            time.sleep(0.003)
+        dur = time.perf_counter() - t0; self.macro_recording = False
+        for n, d in ks.items():
+            if d: ev_k.append([round(dur, 4), keys[n][1], 0])
+        for n, d in bs.items():
+            if d: ev_b.append([round(dur, 4), n, 0])
+        if len(cam) < 10 or dur < 1.0:
+            self.log("Macro: recording too short or no camera data - nothing saved."); return
+        inf = self.link.info(); m = {"version": 1, "dur": round(dur, 3), "cam": cam, "keys": ev_k, "btn": ev_b,
+                                     "pos0": list(inf["pos"]) if inf else None}
+        d = self._macro_dir(); path = os.path.join(d, time.strftime("macro_%Y%m%d_%H%M%S.json"))
+        for pth in (path, os.path.join(d, "current.json")):
+            with open(pth, "w", encoding="utf-8") as f: json.dump(m, f)
+        self.cfg["macro_path"] = os.path.join(d, "current.json"); save_cfg(self.cfg); self.macro = m
+        self.log("Macro saved: %.1f s, %d key events, %d clicks, %d camera samples -> %s" % (dur, len(ev_k), len(ev_b), len(cam), path))
+        self.log("Turn on 'Macro mode', go back to the START position, then hold %s to play it." % self.cfg["key_main"])
+
+    def macro_play(self):
+        """Play the whole recording from its start while the key is held. Release = stop. Press again = start over."""
+        m = self.macro
+        if not m: self.log("Macro: nothing recorded yet."); return
+        cpd = self.cpd(); cam = [(c[0], c[1]) for c in m["cam"]]; pit = [(c[0], c[2]) for c in m["cam"]]
+        ev = sorted([(e[0], 0, e[1], e[2]) for e in m["keys"]] + [(e[0], 1, e[1], e[2]) for e in m["btn"]])
+        dur = m["dur"]; p_start = pit[0][1]; linked = self.link_ok()
+        cam_l = [list(c) for c in cam]; pit_l = [list(c) for c in pit]
+        self.log("Macro: playing from the start (%.1f s). Release %s to stop." % (dur, self.cfg["key_main"])); self.mark("macro start")
+        if linked: self.zero_pitch(p_start)
+        a = self.link.angles(); yaw0 = a[0] if a else 0.0
+        sx = sy = xt = yt = 0; i = 0; yseq = None; lag = 0.025; t0 = time.perf_counter()
+        try:
+            while not self.panic and self.hold_ok():
+                now = time.perf_counter(); t = now - t0
+                if t >= dur: break
+                while i < len(ev) and ev[i][0] <= t:
+                    _, kind, what, down = ev[i]
+                    if kind == 0: self.raw_key(what, bool(down))
+                    elif what == "L": self.b.mouse_button_left(bool(down))
+                    else: self.b.mouse_button(bool(down)); self.rmb = bool(down)
+                    i += 1
+                dx = int(round(interp(cam_l, t) * cpd)) + xt - sx; dy = int(round((interp(pit_l, t) - p_start) * cpd)) + yt - sy
+                if dx or dy: self.b.mouse_move(dx, dy); sx += dx; sy += dy
+                if linked:                                           # closed loop on the real camera, once per game frame
+                    a = self.link.angles()
+                    if a and a[3] != yseq:
+                        yseq = a[3]
+                        ey = interp(cam_l, max(0.0, t - lag)) - (a[0] - yaw0); ep = interp(pit_l, max(0.0, t - lag)) - a[1]
+                        if abs(ey) < 40: xt += int(round(max(-4.0, min(4.0, 0.25 * ey)) * cpd))
+                        if abs(ep) < 40: yt += int(round(max(-4.0, min(4.0, 0.25 * ep)) * cpd))
+                self.wait_until(now + 0.002)
+            finished = (time.perf_counter() - t0) >= dur
+        finally:
+            self.release_all()
+            self.b.mouse_button_left(False)
+        self.mark("macro end")
+        self.log("Macro: " + ("finished. Release the key; press it again to start over." if finished else "stopped (key released). Press again to start from the beginning."))
 
     # --- record the original mod, then copy its movement
     def _profile_dir(self):
@@ -1035,8 +1147,10 @@ class Engine(threading.Thread):
             if self.focus_request: self.focus_request = False; self.b.refresh(); self.b.focus_game()
             if self.test_request: self.test_request = False; self.test_turn()
             if self.calib_request: self.calib_request = False; self.auto_calibrate()
+            if self.macro_rec_request: self.macro_rec_request = False; self.macro_record()
             if self.armed and self.b.game_foreground() and self.phys("key_main"):
-                self.session()
+                if self.cfg.get("macro_mode") and self.macro: self.macro_play()
+                else: self.session()
                 while self.phys("key_main") and not self.quit: time.sleep(0.02)
             time.sleep(0.004)
 
@@ -1096,6 +1210,13 @@ def main():
     ttk.Button(top, text="Auto-calibrate", command=lambda: (push(), backend.linear_mouse(True), setattr(eng, "calib_request", True))).pack(side="left", padx=8)
     top2 = ttk.Frame(root); top2.pack(fill="x", padx=12, pady=(4, 0))
     ttk.Button(top2, text="Record mod (start / stop)", command=lambda: setattr(eng, "rec_toggle", True)).pack(side="left")
+    def rec_macro_click():
+        if eng.macro_recording: eng.macro_stop = True
+        else: eng.macro_rec_request = True
+    ttk.Button(top2, text="Record MY movement (F9 = stop)", command=rec_macro_click).pack(side="left", padx=(10, 0))
+    macro_var = tk.BooleanVar(value=bool(cfg.get("macro_mode")))
+    ttk.Checkbutton(top2, text="Macro mode (hold the key = play my recording)", variable=macro_var,
+                    command=lambda: (cfg.__setitem__("macro_mode", macro_var.get()), save_cfg(cfg), eng.load_macro())).pack(side="left", padx=10)
     copy_var = tk.BooleanVar(value=bool(cfg.get("copy_mod")))
     ttk.Checkbutton(top2, text="Copy the recorded mod", variable=copy_var,
                     command=lambda: (cfg.__setitem__("copy_mod", copy_var.get()), save_cfg(cfg), eng.load_profile())).pack(side="left", padx=10)
