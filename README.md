@@ -18,7 +18,7 @@ The EXE is only the attach/status/PANIC launcher. It does not run a second Pytho
 
 The build pins the upstream source at commit `d0a73413beb503c942275294a475cc39cfc1e728` and compiles the entire Forge 1.8.9 module. This includes its camera yaw/pitch paths and pitch curves, tick/render timing, movement key ownership, click cadence, crosshair/raycast face validation, placement and block-stack logic, landing/rebound prediction, 4BF / 5BF / speed / flat flows, Clutch-HH, settings GUI, Offsets, and presets.
 
-The standalone patch is deliberately small and reproducible in `tools/patch_embedded_core.ps1`: it adjusts the original server-policy readiness check for post-startup dynamic loading and adds a native emergency-stop guard so PANIC can release the active sequence. The pinned server-policy digest and in-game checks remain in the source.
+The standalone patch is reproducible in `tools/patch_embedded_core.ps1`: it adjusts the original server-policy readiness check for post-startup dynamic loading and adds a native emergency-stop guard. The Agent also retransforms both already-loaded `GuiConnecting` constructors at attach time to restore the original early blocked-server rejection; if it cannot patch both constructors, core activation fails closed. The pinned host digest and in-game policy checks remain in place.
 
 ## Requirements and limitations
 
