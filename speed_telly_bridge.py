@@ -172,6 +172,17 @@ class CameraAgentClient:
             return None
         return dict(part.split("=", 1) for part in raw.split("|")[1:] if "=" in part)
 
+    def diagnose(self):
+        raw = self._request("DIAG", 2.0)
+        if not raw or not raw.startswith("DIAG"):
+            raise RuntimeError("Attach first; the agent did not answer DIAG")
+        folder = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "SpeedTellyBridge")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, "diagnose.txt")
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(raw.split("|")) + "\n")
+        return path, raw
+
     def disable(self):
         """Release the agent camera and the embedded core's held inputs."""
         first = self._request("DISABLE", 0.5)
@@ -358,6 +369,15 @@ def main():
         messages.put(("LOG", "Control disabled; inputs released." if client.disable()
                       else "DISABLE failed: Agent is not connected."))
 
+    def diagnose_worker():
+        try:
+            path, raw = client.diagnose()
+            messages.put(("LOG", "Diagnostics saved to " + path))
+            for part in raw.split("|")[1:]:
+                messages.put(("LOG", "  " + part[:200]))
+        except Exception as exc:
+            messages.put(("LOG", "Diagnose failed: " + str(exc)))
+
     def disable():
         threading.Thread(target=disable_worker, name="SpeedTellyDisable", daemon=True).start()
 
@@ -374,6 +394,7 @@ def main():
     attach_button = ttk.Button(controls, text="Attach to Minecraft", command=lambda: start(True))
     attach_button.pack(side="left", padx=(0, 8))
     ttk.Button(controls, text="DISABLE", command=disable).pack(side="left", padx=(0, 8))
+    ttk.Button(controls, text="Diagnose", command=lambda: threading.Thread(target=diagnose_worker, daemon=True).start()).pack(side="left", padx=(0, 8))
     ttk.Button(controls, text="PANIC — Emergency Stop", command=panic).pack(side="left")
 
     footer = (
@@ -431,6 +452,8 @@ def main():
                 core = info.get("core", "waiting for attachment")
                 detail = "  (Minecraft %s, Forge %s)" % (info["mc"], info["forge"]) if info.get("mc") else ""
                 set_row("core", core + detail, core == "ACTIVE")
+                if core.startswith("NO_FORGE"):
+                    rows["core"][1].configure(fg=RED)
                 telemetry_label.configure(
                     text="Player  X={x:.2f}  Y={y:.2f}  Z={z:.2f}   Yaw={yaw:.1f}°  Pitch={pitch:.1f}°".format(**telemetry)
                     if telemetry else "Player: —")

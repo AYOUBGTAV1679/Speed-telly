@@ -73,6 +73,7 @@ final class CameraServer {
             if ("PING".equals(cmd) && p.length == 1) return "PONG|1.0";
             if ("STATUS".equals(cmd) && p.length == 1) return GameCamera.status();
             if ("STATE".equals(cmd) && p.length == 1) return GameCamera.state();
+            if ("DIAG".equals(cmd) && p.length == 1) return GameCamera.diagnose();
             if ("CORE_STATUS".equals(cmd) && p.length == 1) return GameCamera.embeddedCoreStatus();
             if ("CORE_PANIC".equals(cmd) && p.length == 1) { GameCamera.disable(); GameCamera.requestCorePanic(); return "OK|CORE_PANIC_QUEUED"; }
             if ("ENABLE".equals(cmd) && p.length == 1) { GameCamera.enable(); return "OK|ENABLED"; }

@@ -106,6 +106,60 @@ public final class GameCamera {
         if (coreAttached) coreDriving = Boolean.TRUE.equals(Class.forName(
                 "dev.sprintbridge.client.SprintBridge", true, embeddedLoader).getMethod("controlsLook").invoke(null));
     }
+    /** Names only (never values, arguments or tokens), so a report is safe to share. */
+    static String diagnose() {
+        StringBuilder out = new StringBuilder("DIAG");
+        try {
+            Class<?> mc = minecraftType();
+            ClassLoader loader = mc == null ? null : mc.getClassLoader();
+            out.append("|loader=").append(loader == null ? "null" : loader.getClass().getName());
+            for (String c : new String[] {"net.minecraftforge.common.ForgeVersion",
+                    "net.minecraftforge.fml.common.FMLCommonHandler", "net.minecraft.client.settings.KeyBinding",
+                    "net.minecraft.client.entity.EntityPlayerSP", "net.minecraft.util.MouseHelper"})
+                out.append('|').append(c.substring(c.lastIndexOf('.') + 1)).append('=').append(has(c, loader) ? 1 : 0);
+            if (mc != null) {
+                out.append("|mc_fields=");
+                for (String n : new String[] {"thePlayer", "field_71439_g", "theWorld", "field_71441_e",
+                        "currentScreen", "field_71462_r", "mouseHelper", "field_71417_B", "gameSettings", "field_71474_y"})
+                    if (field(mc, n) != null) out.append(n).append(',');
+                out.append("|mc_runnable_methods=");
+                int shown = 0;
+                for (java.lang.reflect.Method m : mc.getMethods()) {
+                    Class<?>[] p = m.getParameterTypes();
+                    if (p.length == 1 && p[0] == Runnable.class && shown++ < 8) out.append(m.getName()).append(',');
+                }
+                Object game = minecraft();
+                Object player = game == null ? null : player(game);
+                out.append("|player_now=").append(player != null ? 1 : 0);
+                Class<?> pt = player != null ? player.getClass() : Class.forName("net.minecraft.client.entity.EntityPlayerSP", false, loader);
+                out.append("|player_class=").append(pt.getName()).append("|player_fields=");
+                for (String n : new String[] {"rotationYaw", "field_70177_z", "rotationPitch", "field_70125_A", "posX", "field_70165_t"})
+                    if (field(pt, n) != null) out.append(n).append(',');
+                out.append("|setAngles=").append(setAngles(pt) != null ? 1 : 0);
+            }
+            java.util.Map<String, Integer> counts = new java.util.TreeMap<String, Integer>();
+            for (Class<?> c : instrumentation.getAllLoadedClasses()) {
+                String n = c.getName();
+                if (n.startsWith("java.") || n.startsWith("sun.") || n.startsWith("jdk.") || n.startsWith("[")
+                        || n.startsWith("net.minecraft.") || n.startsWith("com.sun.") || n.startsWith("dev.ayoub.")) continue;
+                String[] part = n.split("\\.");
+                String key = part.length > 2 ? part[0] + "." + part[1] + "." + part[2] : n;
+                Integer old = counts.get(key);
+                counts.put(key, old == null ? 1 : old + 1);
+            }
+            out.append("|packages=");
+            java.util.List<java.util.Map.Entry<String, Integer>> sorted =
+                    new java.util.ArrayList<java.util.Map.Entry<String, Integer>>(counts.entrySet());
+            java.util.Collections.sort(sorted, new java.util.Comparator<java.util.Map.Entry<String, Integer>>() {
+                public int compare(java.util.Map.Entry<String, Integer> a, java.util.Map.Entry<String, Integer> b) { return b.getValue() - a.getValue(); }
+            });
+            for (int i = 0; i < Math.min(14, sorted.size()); i++) out.append(sorted.get(i).getKey()).append(':').append(sorted.get(i).getValue()).append(',');
+        } catch (Throwable ex) { out.append("|error=").append(ex.getClass().getSimpleName()); }
+        return out.toString().replace('\n', ' ');
+    }
+    private static boolean has(String name, ClassLoader loader) {
+        try { Class.forName(name, false, loader); return true; } catch (Throwable ex) { return false; }
+    }
     static String state() {
         return "STATE|pid=" + java.lang.management.ManagementFactory.getRuntimeMXBean().getName().split("@")[0]
                 + "|java=" + System.getProperty("java.version")
@@ -142,6 +196,10 @@ public final class GameCamera {
         coreTried = true;
         try {
             ClassLoader gameLoader = mc.getClass().getClassLoader();
+            if (!has("net.minecraftforge.common.ForgeVersion", gameLoader)) {
+                coreState = "NO_FORGE:This client has no Forge (Lunar or vanilla). Camera commands only; use the Diagnose button.";
+                return;
+            }
             Class<?> forge = Class.forName("net.minecraftforge.common.ForgeVersion", true, gameLoader);
             forgeVersion = String.valueOf(forge.getMethod("getVersion").invoke(null));
             mcVersion = String.valueOf(forge.getField("mcVersion").get(null));

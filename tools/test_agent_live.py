@@ -114,3 +114,19 @@ try:
     third.close()
 finally:
     modded.kill()
+
+# A client without Forge (like Lunar): attach works, core says why it cannot run, DIAG reports names.
+shutil.copytree(tmp / "game", tmp / "nof"); shutil.rmtree(tmp / "nof" / "net" / "minecraftforge")
+jar(tmp / "nof", tmp / "game.jar")
+nof = launch()
+try:
+    c4 = stb.CameraAgentClient(); c4.attach(Candidate(nof.pid, arch=ARCH, status=VERIFIED))
+    st = wait(lambda: (lambda v: v if v and v["core"].startswith("NO_FORGE") else None)(c4.state()), "NO_FORGE")
+    assert st["core_init"] == "0" and st["player"] == "1", st
+    assert c4._request("ENABLE") == "OK|ENABLED" and c4._request("LOOK 90 0") == "OK|LOOK"
+    wait(lambda: abs(c4.status()["yaw"] - 90) < .5, "camera works without Forge"); ok("no-Forge client: camera works, core explains")
+    path, raw = c4.diagnose()
+    assert "ForgeVersion=0" in raw and "field_71439_g" in raw and "setAngles=1" in raw, raw; ok("DIAG report")
+    c4.close()
+finally:
+    nof.kill()
