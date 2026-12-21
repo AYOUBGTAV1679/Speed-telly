@@ -1,4 +1,2 @@
-mss
-numpy
-pytesseract
-Pillow
+# The standalone launcher uses only Python standard-library modules.
+# PyInstaller is installed explicitly by the GitHub Actions workflow.
