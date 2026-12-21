@@ -724,6 +724,7 @@ class Engine(threading.Thread):
         self.link = NoModLink()  # No Minecraft mod / UDP link is loaded.
         self.camera = CameraAgentClient(self.log)
         self._camera_state = None
+        self._core_state = None
         self._camera_error_reported = False
         self.screen_reader = None
         if hasattr(self.b, "grab_rgb"):
@@ -1494,6 +1495,17 @@ class Engine(threading.Thread):
                     if st_agent: self.log("CAMERA AGENT: attached inside Minecraft; camera bypasses Windows mouse.")
                     elif self.screen_state(max_age=0.8): self.log("CAMERA AGENT: not attached; click Attach Camera. Macro is locked.")
                     else: self.log("CAMERA AGENT: waiting for attachment and F3 telemetry.")
+                if st_agent:
+                    core = self.camera.core_status()
+                    core_state = core[0] if core else "DISCONNECTED"
+                    if core_state != self._core_state:
+                        self._core_state = core_state
+                        if core_state == "ACTIVE":
+                            self.log("NATIVE SPEED TELLY 1.7.13: ACTIVE — original B/V/N controls and settings are loaded.")
+                        elif core_state.startswith("ERROR") or core_state.startswith("PANIC_ERROR"):
+                            self.log("NATIVE SPEED TELLY: " + core_state)
+                        else:
+                            self.log("NATIVE SPEED TELLY: waiting for a Forge 1.8.9 world (" + core_state + ").")
             if self.rec_toggle: self.rec_toggle = False; self.mod_rec_toggle()
             if self.focus_request: self.focus_request = False; self.b.refresh(); self.b.focus_game()
             if self.test_request: self.test_request = False; self.test_turn()
