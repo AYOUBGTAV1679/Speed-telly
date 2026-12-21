@@ -13,7 +13,7 @@ This file is a separate re-implementation that sends timed inputs; see NOTICE.tx
 Intended for singleplayer / your own private world or a server whose owner allows it.
 """
 from __future__ import annotations
-import json, math, os, queue, random, sys, threading, time
+import glob, json, math, os, queue, random, re, shutil, socket, subprocess, sys, threading, time
 from screen_aim import (
     ScreenStateReader, aim_candidates as screen_aim_candidates,
     cardinal_from_yaw, face_for as screen_face_for,
@@ -505,6 +505,196 @@ if IS_WIN:
             return bool(U32.GetAsyncKeyState(vk) & 0x8000)
 
 
+
+def _camera_resource(name):
+    root = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(root, "camera-agent", name)
+
+
+class NoModLink:
+    """Compatibility shim: no UDP telemetry mod is required or started."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.rec = []
+        self.rec_on = False
+    def angles(self): return None
+    def info(self): return None
+    def send(self, _message): return False
+    def wait_new(self, _sequence, _timeout=0.3): return False
+
+
+class CameraAgentClient:
+    """Persistent loopback client plus dynamic JVM attach for the in-process camera agent."""
+    PORT = 47623
+    def __init__(self, log=lambda _m: None):
+        self.log = log
+        self._sock = None
+        self._file = None
+        self._lock = threading.RLock()
+        self.java = None
+        self.last_error = "Camera Agent is not attached"
+
+    @staticmethod
+    def _no_window():
+        return getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+    def _java_candidates(self):
+        found = []
+        home = os.environ.get("JAVA_HOME")
+        if home:
+            p = os.path.join(home, "bin", "java.exe")
+            if os.path.isfile(p): found.append(p)
+        path_java = shutil.which("java.exe") or shutil.which("java")
+        if path_java: found.append(path_java)
+        for base in (os.environ.get("ProgramFiles", r"C:\Program Files"),
+                     os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")):
+            for pattern in ("Eclipse Adoptium/*/bin/java.exe", "Java/jdk*/bin/java.exe",
+                            "Microsoft/jdk*/bin/java.exe", "Zulu/*/bin/java.exe"):
+                try:
+                    for p in glob.glob(os.path.join(base, pattern)):
+                        if os.path.isfile(p): found.append(p)
+                except Exception:
+                    pass
+        return list(dict.fromkeys(found))
+
+    def _run_helper(self, args, timeout=10):
+        helper = _camera_resource("AttachHelper.jar")
+        if not os.path.isfile(helper):
+            raise RuntimeError("AttachHelper.jar is missing from the EXE package")
+        errors = []
+        candidates = [self.java] if self.java else self._java_candidates()
+        for java in candidates:
+            if not java: continue
+            try:
+                ver = subprocess.run([java, "-version"], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     text=True, timeout=4, creationflags=self._no_window())
+                text_ver = ver.stderr or ver.stdout or ""
+                m = re.search(r'version "(?:1\.)?(\d+)', text_ver)
+                major = int(m.group(1)) if m else 8
+                cp = helper
+                command = [java]
+                if major >= 9:
+                    command += ["--add-modules", "jdk.attach"]
+                else:
+                    jdk_home = os.path.dirname(os.path.dirname(java))
+                    tools = os.path.join(jdk_home, "lib", "tools.jar")
+                    if os.path.isfile(tools): cp += os.pathsep + tools
+                command += ["-cp", cp, "dev.ayoub.stbcamera.attach.AttachHelper"] + list(args)
+                proc = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                      timeout=timeout, creationflags=self._no_window())
+                if proc.returncode == 0:
+                    self.java = java
+                    return (proc.stdout or "").strip()
+                errors.append("%s: %s" % (java, (proc.stderr or proc.stdout or "Attach helper failed").strip()))
+                self.java = None
+            except Exception as exc:
+                errors.append("%s: %s" % (java, exc))
+        raise RuntimeError(" | ".join(errors[-3:]) or
+                           "A JDK with Java Attach API is required. Set JAVA_HOME to a JDK.")
+
+    def _close_socket(self):
+        try:
+            if self._file: self._file.close()
+        except Exception: pass
+        try:
+            if self._sock: self._sock.close()
+        except Exception: pass
+        self._file = self._sock = None
+
+    def _request(self, command, timeout=0.6):
+        with self._lock:
+            try:
+                if self._sock is None:
+                    self._sock = socket.create_connection(("127.0.0.1", self.PORT), timeout=timeout)
+                    self._sock.settimeout(timeout)
+                    self._file = self._sock.makefile("rwb")
+                self._file.write((command.strip() + "\n").encode("ascii"))
+                self._file.flush()
+                line = self._file.readline()
+                if not line: raise OSError("Camera Agent closed the connection")
+                return line.decode("utf-8", errors="replace").strip()
+            except OSError as exc:
+                self.last_error = str(exc)
+                self._close_socket()
+                return None
+
+    def connected(self):
+        return self._request("PING", 0.35) == "PONG|1.0"
+
+    def attach(self):
+        agent = _camera_resource("CameraAgent.jar")
+        if not os.path.isfile(agent):
+            raise RuntimeError("CameraAgent.jar is missing from the EXE package")
+        output = self._run_helper(["list"], timeout=10)
+        candidates = []
+        for line in output.splitlines():
+            bits = line.split("|", 1)
+            if len(bits) != 2: continue
+            pid, name = bits
+            low = name.lower()
+            score = sum(weight for token, weight in (
+                ("net.minecraft", 5), ("launchwrapper", 5), ("minecraft", 4),
+                ("lunar", 3), ("moonsworth", 3), ("clientmain", 2)) if token in low)
+            if score: candidates.append((score, pid, name))
+        if not candidates:
+            raise RuntimeError("No Minecraft/Lunar Java process found. Start Minecraft 1.8.9 and enter a world.")
+        candidates.sort(reverse=True)
+        score, pid, name = candidates[0]
+        self.log("Game JVM found: PID %s — %s" % (pid, name[:100]))
+        result = self._run_helper(["attach", pid, agent], timeout=15)
+        if "ATTACHED|" not in result:
+            raise RuntimeError(result or "Attach helper did not confirm injection")
+        deadline = time.time() + 12.0
+        while time.time() < deadline:
+            if self.connected():
+                self.last_error = "connected"
+                return "Camera Agent attached to Minecraft PID %s" % pid
+            time.sleep(0.2)
+        raise RuntimeError("Agent loaded but Minecraft did not answer on 127.0.0.1:47623")
+
+    def status(self):
+        raw = self._request("STATUS", 0.5)
+        if not raw or not raw.startswith("OK|"): return None
+        p = raw.split("|")
+        try:
+            return {"yaw": float(p[1]), "pitch": float(p[2]), "screen_open": bool(int(p[3])),
+                    "sequence": int(p[4]), "x": float(p[5]), "y": float(p[6]), "z": float(p[7]),
+                    "control": p[8] if len(p) > 8 else "FREE"}
+        except (ValueError, IndexError):
+            self.last_error = "Invalid Camera Agent status: " + raw
+            return None
+
+    def angles(self):
+        state = self.status()
+        if not state: return None
+        return state["yaw"], state["pitch"], state["screen_open"], state["sequence"]
+
+    def rotate_degrees(self, yaw, pitch):
+        raw = self._request("ROTATE %.6f %.6f" % (yaw, pitch), 0.5)
+        if raw and raw.startswith("OK|"): return True
+        self.last_error = raw or "Camera Agent is disconnected"
+        return False
+
+    def look(self, yaw, pitch):
+        raw = self._request("LOOK %.6f %.6f" % (yaw, pitch), 0.5)
+        return bool(raw and raw.startswith("OK|"))
+
+    def wait_new(self, sequence, timeout=0.5):
+        end = time.perf_counter() + timeout
+        while time.perf_counter() < end:
+            state = self.status()
+            if state and state["sequence"] != sequence: return True
+            time.sleep(0.01)
+        return False
+
+    def disable(self):
+        self._request("DISABLE", 0.3)
+
+    def close(self):
+        self.disable()
+        with self._lock: self._close_socket()
+
+
 # ---------------------------------------------------------------- engine
 class Engine(threading.Thread):
     def __init__(self, backend, cfg, log):
@@ -517,7 +707,10 @@ class Engine(threading.Thread):
         self.pitch_deg = 25.0
         self.total_segments = 0; self.last_cps = 0.0
         self._prev_view = None; self._frozen = 0
-        self.link = LinkReader(int(cfg.get("link_port", 25577))); self.link.start()
+        self.link = NoModLink()  # No Minecraft mod / UDP link is loaded.
+        self.camera = CameraAgentClient(self.log)
+        self._camera_state = None
+        self._camera_error_reported = False
         self.screen_reader = None
         if hasattr(self.b, "grab_rgb"):
             try:
@@ -530,8 +723,8 @@ class Engine(threading.Thread):
 
     # --- helpers
     def cpd(self):
-        f = self.cfg["sens"] * 0.6 + 0.2
-        return 1.0 / (f ** 3 * 8 * 0.15) * self.cfg["mouse_scale"]
+        # The in-game agent accepts degrees directly; Windows mouse sensitivity is irrelevant.
+        return 1.0
 
     def vk(self, name): return VK.get(str(self.cfg[name]).upper(), 0)
     def phys(self, name):
@@ -547,6 +740,8 @@ class Engine(threading.Thread):
         for s in list(self.down): self.b.key(s, False)
         self.down.clear()
         if self.rmb: self.b.mouse_button(False); self.rmb = False
+        try: self.camera.disable()
+        except Exception: pass
 
     def wait_until(self, t):
         while True:
@@ -559,9 +754,17 @@ class Engine(threading.Thread):
         while time.perf_counter() < end and not self.panic: self.wait_until(min(end, time.perf_counter() + 0.01))
 
     def move_counts(self, dx, dy, chunk=120):
+        # dx/dy are now degree deltas. Apply them inside Minecraft, never to the Windows cursor.
         while (dx or dy) and not self.panic:
             sx = max(-chunk, min(chunk, dx)); sy = max(-chunk, min(chunk, dy))
-            self.b.mouse_move(sx, sy); dx -= sx; dy -= sy; time.sleep(0.002)
+            if not self.camera.rotate_degrees(float(sx) / self.cpd(), float(sy) / self.cpd()):
+                if not self._camera_error_reported:
+                    self.log("CAMERA SAFE STOP: attach Camera Agent first. No mouse-injection fallback is used. " + self.camera.last_error)
+                    self._camera_error_reported = True
+                self.panic = True
+                return
+            dx -= sx; dy -= sy
+            time.sleep(0.002)
 
     # --- record the original mod, then copy its movement
     def _profile_dir(self):
@@ -619,7 +822,7 @@ class Engine(threading.Thread):
                 if self.yaw_ref is None: self.yaw_ref = a[0]
                 ey = self._wrap(self.yaw_ref + yaw0 - a[0]); ep = p_start - a[1]
                 dx0 = int(round(ey * cpd)) if abs(ey) < 30 else 0; dy0 = int(round(ep * cpd)) if abs(ep) < 25 else 0
-                if dx0 or dy0: self.b.mouse_move(dx0, dy0)
+                if dx0 or dy0: self.move_counts(dx0, dy0)
         aim_on = bool(cfg.get("crosshair_aim", True)) and self.link_ok() and self.link.info() is not None and self.outward is not None
         k0 = clicks[0] - 0.12 * dur if clicks else 9e9; k1 = clicks[-1] + 0.04 if clicks else -1.0
         self.mark("replay start dur=%.2f clicks=%d" % (dur, len(clicks)))
@@ -656,7 +859,7 @@ class Engine(threading.Thread):
                     srch["off"] += step; trim += int(round(step * cpd))
             if aim_on and t > k1 and srch["off"]: trim -= int(round(srch["off"] * cpd)); srch["off"] = 0.0
             dx = int(round(yt * cpd)) + xtrim - sx; dy = int(round((pt - p_start) * cpd)) + trim - sy
-            if dx or dy: self.b.mouse_move(dx, dy); sx += dx; sy += dy
+            if dx or dy: self.move_counts(dx, dy); sx += dx; sy += dy
             if self.rmb and now >= up_at: self.b.mouse_button(False); self.rmb = False
             if cidx < len(clicks) and t >= clicks[cidx] and not self.rmb:
                 if not aim_on or self.crosshair_ok():
@@ -664,7 +867,7 @@ class Engine(threading.Thread):
                 elif t > clicks[cidx] + 0.08: cidx += 1           # the aim was not valid in time: skip this click, never place wrong
             self.wait_until(now + 0.002)
         dx = int(round((interp(yaw_pts, dur) - yaw0) * cpd)) - sx
-        if dx: self.b.mouse_move(dx, 0)
+        if dx: self.move_counts(dx, 0)
         if self.rmb: self.b.mouse_button(False); self.rmb = False
         self.press("jump", False)
         self.mark("replay end clicks=%d/%d" % (n_click, len(clicks)))
@@ -672,18 +875,16 @@ class Engine(threading.Thread):
         self.log("copy: %d/%d clicks, %.2f s" % (n_click, len(clicks), time.perf_counter() - t0))
 
     def link_ok(self):
-        if not self.cfg.get("use_link", True): return False
-        a = self.link.angles()
-        return bool(a) and not a[2]
+        # Legacy StbLink telemetry is deliberately disabled; camera control is provided by CameraAgent.
+        return False
 
     def screen_state(self, max_age=0.65):
         return self.screen_reader.get(max_age) if self.screen_reader is not None else None
 
     def pose_snapshot(self, max_age=0.65):
-        """Current camera pose and monotonically changing sample id; mod data takes priority."""
-        if self.link_ok():
-            a = self.link.angles()
-            if a: return a[0], a[1], a[3]
+        """Current in-game camera pose; Camera Agent is authoritative when attached."""
+        a = self.camera.angles()
+        if a and not a[2]: return a[0], a[1], a[3]
         s = self.screen_state(max_age)
         if s: return s.yaw, s.pitch, s.sequence
         return None
@@ -691,26 +892,26 @@ class Engine(threading.Thread):
     def wait_screen_after(self, sequence, timeout=0.9):
         end = time.perf_counter() + timeout
         while time.perf_counter() < end and not self.panic:
-            s = self.screen_state(max_age=1.0)
-            if s and s.sequence != sequence: return s
+            pose = self.pose_snapshot(max_age=1.0)
+            if pose and pose[2] != sequence: return pose
             time.sleep(0.01)
-        return self.screen_state(max_age=1.0)
+        return self.pose_snapshot(max_age=1.0)
 
     def screen_steer(self, yaw=None, pitch=None, iterations=12, tolerance=0.45):
-        """Closed-loop camera correction using the numeric F3 yaw/pitch values."""
+        """Closed-loop correction from exact camera angles read inside Minecraft."""
         for _ in range(iterations):
-            s = self.screen_state(max_age=0.8)
-            if not s: return False
-            ey = self._wrap(yaw - s.yaw) if yaw is not None else 0.0
-            ep = pitch - s.pitch if pitch is not None else 0.0
+            pose = self.pose_snapshot(max_age=0.8)
+            if not pose: return False
+            ey = self._wrap(yaw - pose[0]) if yaw is not None else 0.0
+            ep = pitch - pose[1] if pitch is not None else 0.0
             if abs(ey) <= tolerance and abs(ep) <= tolerance: return True
-            dx = int(round(max(-8.0, min(8.0, ey * 0.72)) * self.cpd()))
-            dy = int(round(max(-8.0, min(8.0, ep * 0.72)) * self.cpd()))
-            if dx or dy: self.move_counts(dx, dy)
-            self.wait_screen_after(s.sequence, 0.7)
-        s = self.screen_state(max_age=0.8)
-        if not s: return False
-        return (yaw is None or abs(self._wrap(yaw - s.yaw)) <= 1.25) and (pitch is None or abs(pitch - s.pitch) <= 1.25)
+            dx = max(-8.0, min(8.0, ey * 0.72))
+            dy = max(-8.0, min(8.0, ep * 0.72))
+            if abs(dx) > 0.01 or abs(dy) > 0.01: self.move_counts(dx, dy)
+            self.wait_screen_after(pose[2], 0.7)
+        pose = self.pose_snapshot(max_age=0.8)
+        if not pose: return False
+        return (yaw is None or abs(self._wrap(yaw - pose[0])) <= 1.25) and (pitch is None or abs(pitch - pose[1]) <= 1.25)
 
     @staticmethod
     def _wrap(d): return (d + 180.0) % 360.0 - 180.0
@@ -940,17 +1141,20 @@ class Engine(threading.Thread):
         return restored
 
     def zero_pitch(self, to):
-        if self.link_ok():                                     # closed loop on the real pitch
-            try:
-                for _ in range(10):
-                    a = self.link.angles()
-                    if not a: break
-                    err = to - a[1]
-                    if abs(err) < 0.3: break
-                    seq = a[3]; self.move_counts(0, int(round(err * self.cpd()))); self.link.wait_new(seq, 0.3); self.sleep(0.04)
-                self.pitch_deg = float(to); return
-            except Exception:
-                pass
+        # Closed-loop pitch alignment using exact in-game camera telemetry.
+        try:
+            for _ in range(10):
+                a = self.camera.angles()
+                if not a or a[2]: break
+                err = to - a[1]
+                if abs(err) < 0.3: break
+                seq = a[3]; self.move_counts(0, err); self.camera.wait_new(seq, 0.3); self.sleep(0.04)
+            a = self.camera.angles()
+            if a and not a[2]:
+                self.pitch_deg = a[1]
+                return
+        except Exception:
+            pass
         # Standalone: use the numeric F3 pitch as closed-loop feedback; never assume
         # the configured mouse sensitivity is exact.
         s = self.screen_state(max_age=0.8)
@@ -961,10 +1165,7 @@ class Engine(threading.Thread):
                 self.pitch_deg = s.pitch
                 self.log("F3 pitch aligned: %.2f deg" % s.pitch)
                 return
-        # Legacy horizon anchor is retained only for calibration when F3 is unavailable.
-        self.move_counts(0, int(round(200 * self.cpd())))
-        self.move_counts(0, -int(round((90 - to) * self.cpd())))
-        self.pitch_deg = float(to)
+        self.log("SAFE STOP: exact camera angles are unavailable; pitch was not moved blindly.")
 
     def travel_keys(self, yaw_deg):
         rel = -yaw_deg                                           # travel direction = yaw at session start
@@ -1001,10 +1202,9 @@ class Engine(threading.Thread):
         return (H / 2.0) / math.tan(math.radians(self.cfg.get("fov_v", 70.0)) / 2.0)
 
     def pitch_error(self, target):
-        """Returns (error_deg, measured_deg) or None. error = target - measured."""
-        if self.link_ok():
-            a = self.link.angles()
-            if a: return target - a[1], a[1]
+        """Returns (error_deg, measured_deg) from the live in-process camera."""
+        a = self.camera.angles()
+        if a and not a[2]: return target - a[1], a[1]
         s = self.screen_state(max_age=0.65)
         if s: return target - s.pitch, s.pitch
         try:
@@ -1192,6 +1392,10 @@ class Engine(threading.Thread):
     def session(self):
         cfg = self.cfg; self.log("hold detected - running"); n = 0
         try:
+            camera_state = self.camera.status()
+            if not camera_state or camera_state["screen_open"]:
+                self.log("SAFE STOP: Camera Agent is not attached to an active Minecraft world.")
+                return
             if not self.link_ok() and not self.screen_state(max_age=0.9):
                 self.log("SAFE STOP: press F3 and keep XYZ / Facing / Looking at visible. No automation started.")
                 return
@@ -1229,40 +1433,32 @@ class Engine(threading.Thread):
         sent = 0; t0 = time.perf_counter()
         while sent < total and not self.panic:
             tgt = int(round(total * smooth((time.perf_counter() - t0) / 0.6)))
-            if tgt - sent: self.b.mouse_move(tgt - sent, 0); sent = tgt
+            if tgt - sent: self.move_counts(tgt - sent, 0); sent = tgt
             time.sleep(0.003)
-        self.b.mouse_move(total - sent, 0); self.sleep(1.2)
+        self.move_counts(total - sent, 0); self.sleep(1.2)
         self.move_counts(-total, 0)
         self.log("Test 180 done: you should have turned exactly half a circle and come back.")
 
     def auto_calibrate(self):
-        if self.cfg.get("use_link", True) and self.link.angles() is not None:
-            self.log("Link calibrate: switching to the game in 2 s ..."); self.b.focus_game(); self.sleep(2.0)
-            if self.link_calibrate(): return
-        self.b.focus_game()
-        s = self.screen_state(max_age=1.0)
-        if s:
-            self.log("F3 auto-calibrate: measuring real yaw from the visible debug overlay.")
-            if self.screen_calibrate(): return
-        self.log("Auto-calibrate: F3 data unavailable; using horizon calibration. Stand still and look level.")
-        self.sleep(3.0)
-        f = self.cfg["sens"] * 0.6 + 0.2; base = 1.0 / (f ** 3 * 8 * 0.15)
-        sent = 0
-        try:
-            best, sent, q, ppd = calibrate_spin(self.b.grab_gray, lambda dx: self.b.mouse_move(dx, 0), base * self.cfg["mouse_scale"])
-            if ppd > 0: self.cfg["px_per_deg"] = round(ppd, 4)
-            new = best / 360.0 / base
-            self.cfg["mouse_scale"] = round(new, 4)
-            save_cfg(self.cfg)
-            self.log(f"Auto-calibrate OK: mouse scale = {new:.3f}, {ppd:.2f} px/deg (match quality {q:.2f}). Saved.")
-            self.log("@scale=%.4f" % new)
-        except Exception as e:
-            self.log("Auto-calibrate failed: %s" % e)
-        finally:
-            self.move_counts(-sent, 0)                          # back to the starting view
+        state = self.camera.status()
+        if not state or state["screen_open"]:
+            self.log("Camera check failed: attach the agent and enter a world first.")
+            return False
+        self.log("Camera Agent OK: yaw/pitch are applied as degrees inside Minecraft; mouse calibration is unnecessary.")
+        return True
+
+    def attach_camera(self):
+        def worker():
+            try:
+                self.log(self.camera.attach())
+                self._camera_error_reported = False
+            except Exception as exc:
+                self.log("Camera Agent attach failed: " + str(exc))
+        threading.Thread(target=worker, name="CameraAgentAttach", daemon=True).start()
 
     def run(self):
         last_refresh = 0.0
+        last_camera_check = 0.0
         while not self.quit:
             now = time.time()
             if now - last_refresh > 0.7: self.b.refresh(); last_refresh = now
@@ -1273,25 +1469,32 @@ class Engine(threading.Thread):
                 self.cfg["direction"] = "left" if self.cfg["direction"] == "right" else "right"
                 self.log("turn direction: " + self.cfg["direction"])
                 while self.phys("key_direction") and not self.quit: time.sleep(0.02)
-            st_link = self.link.angles() is not None
-            if st_link != self._link_state:
-                self._link_state = st_link
-                if st_link:
-                    self.log("GAME LINK: connected - exact in-game telemetry from StbLink")
-                elif self.screen_state(max_age=0.8):
-                    self.log("GAME LINK: standalone F3 telemetry active - target-face checks enabled (no mod)")
-                else:
-                    self.log("GAME LINK: waiting for F3 debug text; standalone automation is locked")
+            if now - last_camera_check > 0.4:
+                last_camera_check = now
+                st_agent = self.camera.connected()
+                if st_agent != self._camera_state:
+                    self._camera_state = st_agent
+                    if st_agent: self.log("CAMERA AGENT: attached inside Minecraft; camera bypasses Windows mouse.")
+                    elif self.screen_state(max_age=0.8): self.log("CAMERA AGENT: not attached; click Attach Camera. Macro is locked.")
+                    else: self.log("CAMERA AGENT: waiting for attachment and F3 telemetry.")
             if self.rec_toggle: self.rec_toggle = False; self.mod_rec_toggle()
             if self.focus_request: self.focus_request = False; self.b.refresh(); self.b.focus_game()
             if self.test_request: self.test_request = False; self.test_turn()
             if self.calib_request: self.calib_request = False; self.auto_calibrate()
             if self.armed and self.b.game_foreground() and self.phys("key_main"):
+                if not self.camera.connected():
+                    if not self._camera_error_reported:
+                        self.log("B blocked: attach Camera Agent first; no Windows mouse movement fallback is enabled.")
+                        self._camera_error_reported = True
+                    time.sleep(0.02)
+                    continue
                 self.session()
                 while self.phys("key_main") and not self.quit: time.sleep(0.02)
             time.sleep(0.004)
         if self.screen_reader is not None:
             self.screen_reader.stop()
+        try: self.camera.close()
+        except Exception: pass
 
 # ---------------------------------------------------------------- GUI
 def load_cfg():
@@ -1299,6 +1502,7 @@ def load_cfg():
     try:
         with open(CFG_PATH, "r", encoding="utf-8") as f: cfg.update(json.load(f))
     except Exception: pass
+    cfg["copy_mod"] = False  # this build does not import/replay recorded profiles
     return cfg
 
 
@@ -1325,7 +1529,7 @@ def main():
 
     tk.Label(root, text="SPEED TELLY  BRIDGE", bg=BG, fg=FG, font=("Segoe UI", 20, "bold")).pack(pady=(10, 0))
     tk.Label(root, text="Windows Controller (external)", bg=BG, fg=ACC).pack()
-    tk.Label(root, text="NO-MOD AIM: Keep Minecraft F3 visible (XYZ + Facing + Looking at). Auto-calibrate before use.",
+    tk.Label(root, text="DIRECT CAMERA AGENT: no JAR in mods. Attach after entering a Minecraft 1.8.9 world; keep F3 visible for block/face checks.",
              bg=BG, fg="#ffcf70", wraplength=600, justify="center").pack(padx=14, pady=(5, 2))
     status = tk.Label(root, text="", bg=PANEL, fg=OK, font=("Segoe UI", 11, "bold"), anchor="w", padx=10, pady=8)
     status.pack(fill="x", padx=12, pady=8)
@@ -1343,16 +1547,12 @@ def main():
 
     top = ttk.Frame(root); top.pack(fill="x", padx=12)
     armed = tk.BooleanVar(value=False)
-    def toggle_arm(): eng.armed = armed.get(); backend.linear_mouse(eng.armed); q.put("ARMED - hold %s inside the game" % cfg["key_main"] if eng.armed else "disarmed")
+    def toggle_arm(): eng.armed = armed.get(); q.put("ARMED - attach Camera Agent, then hold %s" % cfg["key_main"] if eng.armed else "disarmed")
     ttk.Checkbutton(top, text="ARMED", variable=armed, command=toggle_arm).pack(side="left")
-    ttk.Button(top, text="Link / focus Minecraft", command=lambda: setattr(eng, "focus_request", True)).pack(side="left", padx=8)
-    ttk.Button(top, text="Test 180\u00b0 turn", command=lambda: (push(), backend.linear_mouse(True), setattr(eng, "test_request", True))).pack(side="left")
-    ttk.Button(top, text="Auto-calibrate", command=lambda: (push(), backend.linear_mouse(True), setattr(eng, "calib_request", True))).pack(side="left", padx=8)
-    top2 = ttk.Frame(root); top2.pack(fill="x", padx=12, pady=(4, 0))
-    ttk.Button(top2, text="Record mod (start / stop)", command=lambda: setattr(eng, "rec_toggle", True)).pack(side="left")
-    copy_var = tk.BooleanVar(value=bool(cfg.get("copy_mod")))
-    ttk.Checkbutton(top2, text="Copy the recorded mod", variable=copy_var,
-                    command=lambda: (cfg.__setitem__("copy_mod", copy_var.get()), save_cfg(cfg), eng.load_profile())).pack(side="left", padx=10)
+    ttk.Button(top, text="Attach Camera (no mod)", command=eng.attach_camera).pack(side="left", padx=6)
+    ttk.Button(top, text="Focus Minecraft", command=lambda: setattr(eng, "focus_request", True)).pack(side="left", padx=6)
+    ttk.Button(top, text="Test camera 180°", command=lambda: setattr(eng, "test_request", True)).pack(side="left")
+    ttk.Button(top, text="Camera check", command=lambda: setattr(eng, "calib_request", True)).pack(side="left", padx=6)
     ttk.Button(top, text="PANIC", command=lambda: (setattr(eng, "panic", True), eng.release_all())).pack(side="right")
 
     def row(parent, label, name, values=None, kind=str, width=8):
@@ -1372,7 +1572,7 @@ def main():
     lf = ttk.LabelFrame(root, text="Clicks"); lf.pack(fill="x", padx=12, pady=6)
     row(lf, "CPS min", "cps_min", kind=float); row(lf, "CPS max", "cps_max", kind=float)
     lf = ttk.LabelFrame(root, text="Mouse / turn"); lf.pack(fill="x", padx=12, pady=6)
-    row(lf, "Sensitivity (options.txt, 0.5 = 100%)", "sens", kind=float); row(lf, "Mouse scale fine-tune", "mouse_scale", kind=float)
+    ttk.Label(lf, text="Camera is controlled in degrees inside Minecraft; Windows mouse sensitivity is not used.").pack(anchor="w")
     row(lf, "Turn angle (deg)", "turn_deg", kind=float); row(lf, "Run-up before first jump (ms)", "runup_ms", kind=float)
     f = ttk.Frame(lf); f.pack(fill="x")
     ttk.Label(f, text="Turn direction", width=24).pack(side="left"); dv = var("direction")
@@ -1393,7 +1593,7 @@ def main():
         else: status.config(text="Minecraft / Lunar Client window not found", fg="#ff8f8f")
         root.after(150, tick)
     tick()
-    root.protocol("WM_DELETE_WINDOW", lambda: (setattr(eng, "quit", True), eng.release_all(), backend.linear_mouse(False), save_cfg(cfg), root.destroy()))
+    root.protocol("WM_DELETE_WINDOW", lambda: (setattr(eng, "quit", True), eng.release_all(), save_cfg(cfg), root.destroy()))
     root.mainloop()
 
 
