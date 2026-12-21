@@ -1374,7 +1374,7 @@ class Engine(threading.Thread):
             self.wait_until(wake)
         # land exactly on the final pose so nothing drifts between segments
         dx = int(round(yaw_at(dur) * cpd)) + xtrim - sx; dy = int(round((pit_at(dur) - p_start) * cpd)) + trim - sy
-        if dx or dy: self.b.mouse_move(dx, dy)
+        if dx or dy: self.move_counts(dx, dy)
         self.mark("seg %s end clicks=%d" % (kind, clicks))
         if self.rmb: self.b.mouse_button(False); self.rmb = False
         self.press("jump", False); self.travel_keys(0.0)
