@@ -88,6 +88,15 @@ class BridgeLogic(unittest.TestCase):
         r.t += 0.1; r.bridge.step()
         self.assertGreater(r.mouse_moves[-1][1], 56.0)
 
+    def test_keys_follow_the_turn(self):
+        from turn_keys import TurnKeys
+        k, seen = TurnKeys(), []
+        k.begin(0, True, 0)
+        for now, angle in ((100, 0), (900, 45), (1800, 90), (2700, 135), (3600, 180)):
+            k.update(now, angle); seen.append((k.forward(), k.side(), k.back()))
+        self.assertEqual(seen, [(True, False, False), (True, True, False), (False, True, False),
+                                (False, True, True), (False, False, True)])
+
     def test_refused_camera_stops(self):
         r = Rig([frame(yaw=170.0), frame()]); r.bridge.look = lambda y, p: "ERR|NOT_SINGLEPLAYER"
         r.step(); self.assertFalse(r.step()); self.assertFalse(r.keys.held)

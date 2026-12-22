@@ -13,6 +13,7 @@ import time
 
 from mouse_look import wrap
 import flat_line
+import turn_keys
 
 SIDE_FOR_YAW = {0: 3, 90: 4, 180: 2, 270: 5}   # yaw -> EnumFacing ordinal of the face pointing along travel
 FORWARD_PITCH = 56.0
@@ -84,6 +85,7 @@ class LunarBridge:
         self.line, self.line_t, self.takeoff_cell, self.side_sign = None, 0.0, None, 1
         self.jump_blocks = 0
         self.turn = None
+        self.turn_keys, self.keys_phase, self.strafe = turn_keys.TurnKeys(), None, "a"
 
     # -- helpers
     def stop(self, reason):
@@ -122,6 +124,21 @@ class LunarBridge:
             elif last:
                 break
         return last
+
+    def _walk(self, f, to_placement, t):
+        """Hold the keys the original holds at this camera angle."""
+        now, angle = t * 20 * flat_line.STEP, abs(wrap(f["yaw"] - self.heading))
+        if self.keys_phase != to_placement:
+            self.keys_phase = to_placement
+            if to_placement:   # turning right (yaw up) strafes left, and the reverse
+                travel = self.turn[2] if self.turn else wrap(self.back - f["yaw"])
+                self.strafe = "a" if travel > 0 else "d"
+            self.turn_keys.begin(now, to_placement, angle)
+        self.turn_keys.update(now, angle)
+        k = self.turn_keys
+        for key, down in (("w", k.forward()), ("ctrl", k.forward()), ("s", k.back()),
+                          ("a", k.side() and self.strafe == "a"), ("d", k.side() and self.strafe == "d")):
+            self.keys.set(key, down)
 
     def _plan_stroke(self, f, t):
         """One flat-row stroke from the live view, once the camera is looking back."""
@@ -189,7 +206,8 @@ class LunarBridge:
                                  and self.solid(x, self.support_y + 220, z) is False)
                 self.log("World reading: %s" % ("on" if self.world_ok else "off, using the pitch sweep"))
             facing = abs(wrap(self.heading - f["yaw"])) < 25
-            for key, down in (("s", False), ("w", facing), ("ctrl", facing), ("space", facing)):
+            self.keys_phase = None
+            for key, down in (("a", False), ("d", False), ("s", False), ("w", facing), ("ctrl", facing), ("space", facing)):
                 self.keys.set(key, down)
             yaw = self.heading if not self.jumps else self._turn_yaw(f, self.heading, False, t)
             self._aim(f, yaw, FORWARD_PITCH)
@@ -202,19 +220,15 @@ class LunarBridge:
         if self.air_since is None:
             self.air_since, self.jumps, self.stage = t, self.jumps + 1, "FLIGHT"
         self.keys.set("space", False)
-        facing = abs(wrap(self.heading - f["yaw"])) < 45
         if f["my"] < 0 and f["y"] - self.y0 < 0.9:
             self.stage = "LANDING"
         if self.stage == "LANDING":
-            self.keys.set("s", False)
-            self.keys.set("w", facing); self.keys.set("ctrl", facing)
             self._aim(f, self._turn_yaw(f, self.heading, False, t), FORWARD_PITCH)
+            self._walk(f, False, t)
             return True
         looking_back = abs(wrap(self.back - f["yaw"])) < 45
         if looking_back:
             self.stage = "PLACING"
-        self.keys.set("w", facing); self.keys.set("ctrl", facing)
-        self.keys.set("s", looking_back)   # facing back, S carries the player along the bridge
         if self.line is None and abs(wrap(self.back - f["yaw"])) < 15:
             self._plan_stroke(f, t)
         valid = (f["hit"] == 1 and f["side"] == self.side and f["by"] == self.support_y
@@ -222,6 +236,7 @@ class LunarBridge:
         if self.line:   # follow the original flat stroke: yaw is a function of pitch
             pitch = self.line.pitch((t - self.line_t) * 20 * flat_line.STEP)
             self._aim(f, wrap(self.line.yaw(pitch)), pitch)
+            self._walk(f, True, t)
             self._click(valid, t)
             return True
         if valid:
@@ -230,6 +245,7 @@ class LunarBridge:
         if pitch is None:
             pitch = self._sweep_pitch(t - self.air_since)
         self._aim(f, self._turn_yaw(f, self.back, True, t), pitch)
+        self._walk(f, True, t)
         self._click(valid, t)
         return True
 
