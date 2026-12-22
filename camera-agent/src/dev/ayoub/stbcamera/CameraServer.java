@@ -78,6 +78,8 @@ final class CameraServer {
                     || "TURN".equals(cmd) || "RESET".equals(cmd)))
                 return "ERR|READ_ONLY|This client has no Forge; camera control is done by the EXE with mouse input";
             if ("STATE".equals(cmd) && p.length == 1) return GameCamera.state();
+            if ("WATCH".equals(cmd) && p.length <= 2) return ObfClient.startWatch(p.length == 2 ? Math.max(1000L, Math.min(15000L, Long.parseLong(p[1]))) : 8000L);
+            if ("WATCH_RESULT".equals(cmd) && p.length == 1) return ObfClient.watchResult();
             if ("DIAG".equals(cmd) && p.length == 1) return GameCamera.diagnose();
             if ("CORE_STATUS".equals(cmd) && p.length == 1) return GameCamera.embeddedCoreStatus();
             if ("CORE_PANIC".equals(cmd) && p.length == 1) { GameCamera.disable(); GameCamera.requestCorePanic(); return "OK|CORE_PANIC_QUEUED"; }

@@ -192,6 +192,17 @@ class CameraAgentClient:
             handle.write("\n".join(raw.split("|")) + "\n")
         return path, raw
 
+    def watch(self, seconds=8):
+        if not (self._request("WATCH %d" % int(seconds * 1000), 1.0) or "").startswith("OK|"):
+            return None
+        deadline = time.monotonic() + seconds + 4
+        while time.monotonic() < deadline:
+            time.sleep(0.5)
+            raw = self._request("WATCH_RESULT", 1.0) or ""
+            if raw.startswith("WATCH|") and raw != "WATCH|RUNNING":
+                return raw
+        return None
+
     def disable(self):
         """Release the agent camera and the embedded core's held inputs."""
         first = self._request("DISABLE", 0.5)
@@ -416,6 +427,12 @@ def main():
                 target = jvm_discovery.choose(list(found.values()), int(picked[0]) if picked else None)
                 messages.put(("LOG", client.attach_for_diagnosis(target)))
             path, raw = client.diagnose()
+            st = client.state() or {}
+            if st.get("core", "").startswith("NO_FORGE"):
+                messages.put(("LOG", "Watching 8 s: jump a few times and look at the floor and a wall NOW."))
+                raw2 = client.watch()
+                with open(path, "a", encoding="utf-8") as handle:
+                    handle.write("\n" + "\n".join((raw2 or "WATCH|no result").split("|")) + "\n")
             try:
                 os.startfile(path)
             except Exception:

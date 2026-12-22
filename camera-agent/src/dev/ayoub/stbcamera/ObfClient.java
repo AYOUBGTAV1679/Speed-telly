@@ -22,6 +22,9 @@ final class ObfClient {
     private static Class<?> root;
     private static Method grabbed;
     private static int posBase = -1;
+    private static Field hitField, hitType, hitSide;
+    private static Field[] bools = new Field[0];
+    private static volatile String watchResult = "NONE";
 
     static synchronized boolean find(Instrumentation inst) {
         if (mc != null) return true;
@@ -69,6 +72,21 @@ final class ObfClient {
             try {
                 grabbed = Class.forName("org.lwjgl.input.Mouse", true, best.getClassLoader()).getMethod("isGrabbed");
             } catch (Throwable ex) { grabbed = null; }
+            List<Field> bs = new ArrayList<Field>();
+            for (Field e : entityRoot.getDeclaredFields())
+                if (!Modifier.isStatic(e.getModifiers()) && e.getType() == boolean.class) { e.setAccessible(true); bs.add(e); }
+            bools = bs.toArray(new Field[0]);
+            for (Field f : best.getDeclaredFields()) {   // what is under the crosshair: 3-value enum + 6-value enum
+                Class<?> t = f.getType();
+                if (Modifier.isStatic(f.getModifiers()) || t.isPrimitive() || t.isArray() || t.getName().startsWith("java.")) continue;
+                Field type = null, side = null;
+                for (Field e : t.getDeclaredFields()) {
+                    if (Modifier.isStatic(e.getModifiers()) || !e.getType().isEnum()) continue;
+                    int n = e.getType().getEnumConstants().length;
+                    if (n == 3) type = e; else if (n == 6) side = e;
+                }
+                if (type != null && side != null) { f.setAccessible(true); type.setAccessible(true); side.setAccessible(true); hitField = f; hitType = type; hitSide = side; break; }
+            }
             PLAYERS.addAll(found);
             doubles = ds.toArray(new Field[0]); floats = fs.toArray(new Field[0]);
             root = entityRoot; self = bestSelf; mc = best;
@@ -106,6 +124,55 @@ final class ObfClient {
         }
         return -1;
     }
+
+    /** Samples the player for a few seconds and reports which fields changed. Names only, no secrets. */
+    static String startWatch(final long millis) {
+        if (mc == null) return "ERR|NO_CLIENT";
+        if ("RUNNING".equals(watchResult)) return "OK|WATCH_RUNNING";
+        watchResult = "RUNNING";
+        Thread t = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    int nd = doubles.length, nf = floats.length, nb = bools.length;
+                    double[] dmin = new double[nd], dmax = new double[nd]; float[] fmin = new float[nf], fmax = new float[nf];
+                    int[] toggles = new int[nb]; boolean[] last = new boolean[nb], seen = new boolean[nb];
+                    java.util.TreeSet<Integer> types = new java.util.TreeSet<Integer>(), sides = new java.util.TreeSet<Integer>();
+                    boolean first = true; long end = System.currentTimeMillis() + millis; int samples = 0;
+                    while (System.currentTimeMillis() < end) {
+                        Object p = player();
+                        if (p != null) {
+                            samples++;
+                            for (int i = 0; i < nd; i++) { double v = doubles[i].getDouble(p); if (first || v < dmin[i]) dmin[i] = v; if (first || v > dmax[i]) dmax[i] = v; }
+                            for (int i = 0; i < nf; i++) { float v = floats[i].getFloat(p); if (first || v < fmin[i]) fmin[i] = v; if (first || v > fmax[i]) fmax[i] = v; }
+                            for (int i = 0; i < nb; i++) { boolean v = bools[i].getBoolean(p); if (seen[i] && v != last[i]) toggles[i]++; last[i] = v; seen[i] = true; }
+                            first = false;
+                            if (hitField != null) {
+                                Object hit = hitField.get(self.get(null));
+                                if (hit != null) {
+                                    Object ty = hitType.get(hit), sd = hitSide.get(hit);
+                                    if (ty != null) types.add(((Enum<?>) ty).ordinal());
+                                    if (sd != null && ty != null && ((Enum<?>) ty).ordinal() == 1) sides.add(((Enum<?>) sd).ordinal());
+                                }
+                            }
+                        }
+                        Thread.sleep(40L);
+                    }
+                    StringBuilder o = new StringBuilder("WATCH|samples=" + samples + "|hit_field=" + (hitField != null ? 1 : 0));
+                    o.append("|booleans=");
+                    for (int i = 0; i < nb; i++) o.append(i).append(":toggles=").append(toggles[i]).append(",last=").append(last[i] ? 1 : 0).append(' ');
+                    o.append("|doubles_range=");
+                    for (int i = 0; i < Math.min(nd, 18); i++) o.append(i).append(':').append(String.format(java.util.Locale.ROOT, "%.2f..%.2f", dmin[i], dmax[i])).append(' ');
+                    o.append("|floats_range=");
+                    for (int i = 0; i < Math.min(nf, 10); i++) o.append(i).append(':').append(String.format(java.util.Locale.ROOT, "%.1f..%.1f", fmin[i], fmax[i])).append(' ');
+                    o.append("|hit_types_seen=").append(types).append("|block_sides_seen=").append(sides);
+                    watchResult = o.toString();
+                } catch (Throwable ex) { watchResult = "WATCH|error=" + ex.getClass().getSimpleName() + ":" + ex.getMessage(); }
+            }
+        }, "STB-Watch");
+        t.setDaemon(true); t.start();
+        return "OK|WATCH_STARTED";
+    }
+    static String watchResult() { return "RUNNING".equals(watchResult) || "NONE".equals(watchResult) ? "WATCH|" + watchResult : watchResult; }
 
     static String dump() {
         if (mc == null) return "|obf=0";
