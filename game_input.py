@@ -71,5 +71,10 @@ def emergency_key_down() -> bool:
     return sys.platform == "win32" and bool(ctypes.windll.user32.GetAsyncKeyState(0x78) & 0x8000)
 
 
+def toggle_key_down() -> bool:
+    """B starts and stops the Lunar bridge."""
+    return sys.platform == "win32" and bool(ctypes.windll.user32.GetAsyncKeyState(0x42) & 0x8000)
+
+
 def foreground_window() -> int:
     return int(ctypes.windll.user32.GetForegroundWindow() or 0) if sys.platform == "win32" else 0

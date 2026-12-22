@@ -391,14 +391,16 @@ def main():
     bridge_frame = ttk.LabelFrame(root, text="EXPERIMENTAL Lunar bridge (own logic, not the original mod) — F9 or Esc stops")
     bridge_frame.pack(fill="x", padx=16, pady=4)
     bridge_stop = threading.Event()
+    bridge_running = threading.Event()
 
-    def bridge_job():
+    def bridge_job(countdown=True):
         keys = game_input.Keys()
         try:
             picked = tree.selection()
             cand = found.get(int(picked[0])) if picked else None
-            messages.put(("LOG", "Stand at the edge, hold blocks, face the way to bridge, click INTO the game. Start in 5 s; F9/Esc stops."))
-            for _ in range(50):
+            if countdown:
+                messages.put(("LOG", "Stand at the edge, hold blocks, face the way to bridge, click INTO the game. Start in 5 s; B/F9/Esc stops."))
+            for _ in range(50 if countdown else 0):
                 if bridge_stop.is_set():
                     return
                 time.sleep(0.1)
@@ -425,13 +427,32 @@ def main():
             messages.put(("LOG", "Bridge failed: " + str(exc)))
         finally:
             keys.release_all()
+            bridge_running.clear()
 
     def game_input_mouse(dx, dy):
         mouse_look.send_relative(dx, dy)
 
-    def start_bridge():
+    def start_bridge(countdown=True):
+        if bridge_running.is_set():
+            return
+        bridge_running.set()
         bridge_stop.clear()
-        threading.Thread(target=bridge_job, name="SpeedTellyLunarBridge", daemon=True).start()
+        threading.Thread(target=bridge_job, args=(countdown,), name="SpeedTellyLunarBridge", daemon=True).start()
+
+    def b_key_job():
+        was_down = False
+        while not state["closing"]:
+            down = game_input.toggle_key_down()
+            # Lunar only: with Forge, B belongs to the embedded mod.
+            if down and not was_down and str(state["core"]).startswith("NO_FORGE"):
+                if bridge_running.is_set():
+                    bridge_stop.set()
+                else:
+                    cand = next((c for c in list(found.values()) if c.hwnd == game_input.foreground_window()), None)
+                    if cand:
+                        start_bridge(countdown=False)
+            was_down = down
+            time.sleep(0.02)
 
     ttk.Button(bridge_frame, text="Start bridge (5 s countdown)", command=start_bridge).pack(side="left", padx=6, pady=6)
     ttk.Button(bridge_frame, text="Stop", command=bridge_stop.set).pack(side="left", padx=6, pady=6)
@@ -621,6 +642,7 @@ def main():
 
     root.protocol("WM_DELETE_WINDOW", close)
     threading.Thread(target=status_worker, name="SpeedTellyStatus", daemon=True).start()
+    threading.Thread(target=b_key_job, name="SpeedTellyBKey", daemon=True).start()
     start(False)
     poll()
     root.mainloop()
