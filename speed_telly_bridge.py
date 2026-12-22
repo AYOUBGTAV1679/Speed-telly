@@ -22,6 +22,7 @@ import threading
 import time
 
 import jvm_discovery
+import mouse_look
 
 APP_NAME = "SPEED TELLY BRIDGE — Standalone Launcher"
 PORT = 47623
@@ -257,7 +258,7 @@ def main():
     root = tk.Tk()
     root.title(APP_NAME)
     root.configure(bg=BG)
-    root.geometry("760x840")
+    root.geometry("760x900")
     root.minsize(640, 700)
 
     style = ttk.Style()
@@ -319,6 +320,37 @@ def main():
     def set_row(key, value, good):
         label, widget = rows[key]
         widget.configure(text="%s: %s" % (label, value), fg=GREEN if good else WARNING)
+
+    mouse_frame = ttk.LabelFrame(root, text="Mouse look test (for clients without Forge, e.g. Lunar)")
+    mouse_frame.pack(fill="x", padx=16, pady=4)
+    stop_mouse = threading.Event()
+
+    def mouse_job(delta_yaw=None, level=False):
+        try:
+            picked = tree.selection()
+            cand = found.get(int(picked[0])) if picked else None
+            if cand:
+                mouse_look.focus(cand.hwnd)
+                time.sleep(0.4)
+            look = state.setdefault("mouse", mouse_look.MouseLook(client.status, cancelled=stop_mouse.is_set))
+            look.cancelled = stop_mouse.is_set
+            now = client.status()
+            if not now:
+                raise RuntimeError("Not attached, or no player yet")
+            target_yaw = mouse_look.wrap(now["yaw"] + delta_yaw) if delta_yaw is not None else None
+            result = look.turn_to(yaw=target_yaw, pitch=0.0 if level else None)
+            messages.put(("LOG", "Mouse look reached yaw %.1f pitch %.1f (%.4f deg/count)" % (
+                result["yaw"], result["pitch"], abs(look.deg_x))))
+        except Exception as exc:
+            messages.put(("LOG", "Mouse look failed: " + str(exc)))
+
+    def run_mouse(**kw):
+        stop_mouse.clear()
+        threading.Thread(target=mouse_job, kwargs=kw, name="SpeedTellyMouse", daemon=True).start()
+
+    for label, kw in (("Turn left 45°", dict(delta_yaw=-45.0)), ("Turn right 45°", dict(delta_yaw=45.0)),
+                      ("Look level", dict(level=True))):
+        ttk.Button(mouse_frame, text=label, command=lambda kw=kw: run_mouse(**kw)).pack(side="left", padx=6, pady=6)
 
     controls = tk.Frame(root, bg=BG)
     controls.pack(fill="x", padx=16, pady=10)
@@ -402,6 +434,7 @@ def main():
                       else "PANIC failed: Agent is not connected."))
 
     def panic():
+        stop_mouse.set()
         threading.Thread(target=panic_worker, name="SpeedTellyPanic", daemon=True).start()
 
     refresh_button = ttk.Button(controls, text="Refresh", command=lambda: start(False))

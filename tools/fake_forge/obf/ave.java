@@ -1,0 +1,24 @@
+public class ave {
+  private static ave S = new ave();
+  public String zzTitle = "x";
+  public volatile bew qwerty;
+  public Object a(Runnable r) { return null; }
+  public static void main(String[] a) throws Exception {
+    System.out.println("READY");
+    Thread.sleep(1500);
+    final ave game = S; game.qwerty = new bew();
+    while (true) { Thread.sleep(50); game.qwerty.yaw += 1.0f; if (game.qwerty.yaw > 180) game.qwerty.yaw -= 360; }
+  }
+}
+class bew extends bet { }
+class bet extends wn { }
+class wn extends pr { }
+class pr extends pk { }
+class pk {
+  public double weight = 1.0;
+  public double prevA = 100.5, prevB = 64.0, prevC = -20.25;
+  public double posA = 100.6, posB = 64.0, posC = -20.25;
+  public double mA, mB, mC, lastA = 3, lastB = 4, lastC = 5;
+  public volatile float yaw = 30f, pitch = 10f, prevYaw = 30f, prevPitch = 10f;
+  public float width = 0.6f, height = 1.8f;
+}

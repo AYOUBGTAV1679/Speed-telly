@@ -145,3 +145,21 @@ try:
     c5.close()
 finally:
     lun.kill()
+
+# Scrambled-name client with a player (Lunar-like): the agent reads the player by structure.
+obf_dir = tmp / "obf"; obf_dir.mkdir()
+subprocess.check_call(["javac", "--release", "8", "-d", str(obf_dir)] + glob.glob(str(ROOT / "tools/fake_forge/obf/*.java")))
+ob = subprocess.Popen([os.environ.get("TARGET_JAVA", "java"), "-cp", str(obf_dir), "ave"], stdout=subprocess.PIPE, text=True)
+assert ob.stdout.readline().strip() == "READY"
+try:
+    c6 = stb.CameraAgentClient(); print(c6.attach(Candidate(ob.pid, arch=ARCH, status=VERIFIED)))
+    st = wait(lambda: (lambda v: v if v and v["player"] == "1" else None)(c6.state()), "obf player")
+    assert st["core"].startswith("NO_FORGE") and st["control"] == "0", st
+    a = wait(lambda: c6.status(), "obf status"); time.sleep(0.4); b = c6.status()
+    assert abs(a["x"] - 100.6) < .01 and abs(a["y"] - 64) < .01 and abs(a["z"] + 20.25) < .01, a
+    assert b["yaw"] != a["yaw"] and -90 <= a["pitch"] <= 90, (a, b)
+    assert c6._request("LOOK 5 5").startswith("ERR|READ_ONLY"); ok("scrambled client: player position and angles read by structure")
+    path, raw = c6.diagnose(); assert "obf=1" in raw and "obf_pos_base=1" in raw, raw; ok("scrambled client: DIAG entity dump")
+    c6.close()
+finally:
+    ob.kill()

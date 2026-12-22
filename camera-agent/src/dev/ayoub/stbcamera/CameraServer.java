@@ -15,12 +15,14 @@ final class CameraServer {
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private CameraServer() { }
 
-    static synchronized void start(final int port, Instrumentation instrumentation, boolean diagOnly) throws java.io.IOException {
+    static synchronized void start(final int port, Instrumentation instrumentation, String mode) throws java.io.IOException {
         if (STARTED.get()) return;
         // Bind on the caller's thread so a failure reaches the EXE as a failed attach.
         final ServerSocket server = new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"));
         STARTED.set(true);
-        if (diagOnly) GameCamera.diagOnly(instrumentation); else GameCamera.start(instrumentation);
+        if ("diag".equals(mode)) GameCamera.diagOnly(instrumentation);
+        else if ("obf".equals(mode)) GameCamera.startReadOnly(instrumentation);
+        else GameCamera.start(instrumentation);
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
                 try (ServerSocket owned = server) {
@@ -72,6 +74,9 @@ final class CameraServer {
         try {
             if ("PING".equals(cmd) && p.length == 1) return "PONG|1.0";
             if ("STATUS".equals(cmd) && p.length == 1) return GameCamera.status();
+            if (GameCamera.readOnly && ("ENABLE".equals(cmd) || "LOOK".equals(cmd) || "ROTATE".equals(cmd)
+                    || "TURN".equals(cmd) || "RESET".equals(cmd)))
+                return "ERR|READ_ONLY|This client has no Forge; camera control is done by the EXE with mouse input";
             if ("STATE".equals(cmd) && p.length == 1) return GameCamera.state();
             if ("DIAG".equals(cmd) && p.length == 1) return GameCamera.diagnose();
             if ("CORE_STATUS".equals(cmd) && p.length == 1) return GameCamera.embeddedCoreStatus();

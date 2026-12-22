@@ -18,9 +18,10 @@ public final class CameraAgent {
             boolean minecraft = diagOnly;
             for (Class<?> c : inst.getAllLoadedClasses())
                 if ("net.minecraft.client.Minecraft".equals(c.getName())) { minecraft = true; break; }
-            if (!minecraft) throw new IllegalStateException(
+            String mode = diagOnly ? "diag" : minecraft ? "normal" : ObfClient.find(inst) ? "obf" : null;
+            if (mode == null) throw new IllegalStateException(
                     "This JVM has no net.minecraft.client.Minecraft class. It is not Minecraft Forge, or Forge is still loading.");
-            CameraServer.start(port, inst, diagOnly);
+            CameraServer.start(port, inst, mode);
         } catch (Exception ex) {
             String why = ex instanceof java.net.BindException
                     ? "Port " + port + " is already in use (another attached Minecraft?). Close it and retry."

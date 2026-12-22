@@ -33,6 +33,28 @@ public final class GameCamera {
     private GameCamera() { }
 
     /** Read-only mode for clients we cannot drive yet: no pump thread, no hooks. */
+    static volatile boolean readOnly;
+
+    /** Scrambled-name client: only read the player; the EXE steers with mouse input. */
+    static void startReadOnly(Instrumentation inst) {
+        instrumentation = inst; readOnly = true; forgeVersion = "none"; mcVersion = "obfuscated";
+        coreState = "NO_FORGE:read-only on this client (no Forge, scrambled names). Use the mouse test buttons.";
+        Thread reader = new Thread(new Runnable() {
+            @Override public void run() {
+                while (true) {
+                    try {
+                        double[] v = ObfClient.read();
+                        playerReady = v != null;
+                        if (v == null) { latest = Snapshot.waiting(++sequence); error = "player/world not ready"; }
+                        else { latest = new Snapshot(true, (float) v[3], (float) v[4], v[5] > 0, ++sequence, v[0], v[1], v[2]); error = "connected"; }
+                    } catch (Throwable ex) { error = ex.getClass().getSimpleName() + ": " + ex.getMessage(); }
+                    try { Thread.sleep(20L); } catch (InterruptedException ex) { return; }
+                }
+            }
+        }, "STB-ReadOnly");
+        reader.setDaemon(true); reader.start();
+    }
+
     static void diagOnly(Instrumentation inst) {
         instrumentation = inst;
         coreState = "DIAG_ONLY:agent attached for diagnosis; no control";
@@ -144,7 +166,7 @@ public final class GameCamera {
                 out.append("|setAngles=").append(setAngles(pt) != null ? 1 : 0);
             }
             out.append("|mc_named=").append(mc != null ? 1 : 0);
-            if (mc == null) out.append(obfuscatedCandidates());
+            if (mc == null) { out.append(obfuscatedCandidates()); ObfClient.find(instrumentation); out.append(ObfClient.dump()); }
             java.util.Map<String, Integer> counts = new java.util.TreeMap<String, Integer>();
             for (Class<?> c : instrumentation.getAllLoadedClasses()) {
                 String n = c.getName();
