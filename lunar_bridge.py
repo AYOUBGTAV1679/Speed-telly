@@ -8,6 +8,7 @@ forward again before landing. Everything it knows comes from the agent's read-on
 from __future__ import annotations
 
 import math
+import random
 import time
 
 from mouse_look import wrap
@@ -16,16 +17,42 @@ SIDE_FOR_YAW = {0: 3, 90: 4, 180: 2, 270: 5}   # yaw -> EnumFacing ordinal of th
 FORWARD_PITCH = 28.0
 SWEEP_LO, SWEEP_HI, SWEEP_DEG_PER_S = 52.0, 88.0, 110.0
 CLICK_COOLDOWN, CLICK_HOLD = 0.11, 0.05
-TURN_SECONDS = 0.2
-# Angular travel at eighths of a turn, from TurnPath.java of Speed Telly (DanielAtias, GPL-3.0), middle curve.
-TO_FORWARD = (0, .016, .059, .173, .351, .573, .805, .935, 1)
-TO_BLOCKS = (0, .027, .128, .255, .523, .772, .933, .993, 1)
+TURN_SECONDS = 0.15    # ENTRY_TICKS = 3 in SprintBridge.java
+MAX_SWEEP = 178.0      # TurnPath.MAX_SAMPLED_SWEEP
+# Reference turn shapes from TurnPath.java of Speed Telly (DanielAtias, GPL-3.0).
+TO_FORWARD = ((0, .008, .048, .150, .335, .559, .831, .974, 1),
+              (0, .016, .059, .173, .351, .573, .805, .935, 1),
+              (0, .042, .126, .281, .473, .695, .910, .994, 1))
+TO_BLOCKS = ((0, .006, .079, .232, .514, .729, .921, .989, 1),
+             (0, .027, .128, .255, .523, .772, .933, .993, 1),
+             (0, .040, .149, .389, .617, .823, .960, .998, 1))
 
 
-def curve(table, t):
-    t = max(0.0, min(1.0, t)) * 8
-    i = min(7, int(t))
-    return table[i] + (table[i + 1] - table[i]) * (t - i)
+def _ramped(t, ramp):
+    area, edge = 1 - ramp, min(t, 1 - t)
+    if edge < ramp:
+        d = (edge - ramp / math.pi * math.sin(math.pi * edge / ramp)) / (2 * area)
+        return d if t < .5 else 1 - d
+    return (t - ramp / 2) / area
+
+
+def turn_progress(to_blocks, mix, t):
+    """TurnPath.useReferenceStroke + progress(), for t in 0..1."""
+    if t <= 0:
+        return 0.0
+    if t >= 1:
+        return 1.0
+    family = TO_BLOCKS if to_blocks else TO_FORWARD
+    first = min(1, int(mix))
+    points = [0.0, 0.0]
+    for i in range(9):
+        v = family[first][i] + (mix - first) * (family[first + 1][i] - family[first][i])
+        points.append(.55 * v + .45 * i / 8 if to_blocks else v)
+    points += [1.0, 1.0]
+    while len(points) > 1:
+        points = [x + (y - x) * t for x, y in zip(points, points[1:])]
+    cruise = .80 if to_blocks else 0.0
+    return points[0] + cruise * (_ramped(t, .075 + .015 * mix) - points[0])
 
 
 def snap_heading(yaw: float) -> int:
@@ -68,12 +95,14 @@ class LunarBridge:
         if dx or dy:
             self.mouse(dx, dy)
 
-    def _turn_yaw(self, f, target, table, t):
-        """Yaw to hold now on the way to target, shaped like the original mod's turn."""
+    def _turn_yaw(self, f, target, to_blocks, t):
+        """Yaw to hold now on the way to target, on the original mod's turn path."""
         if self.turn is None or self.turn[0] != target:
-            self.turn = (target, f["yaw"], wrap(target - f["yaw"]), t - 0.025)
-        _, start, travel, begun = self.turn
-        return wrap(start + travel * curve(table, (t - begun) / TURN_SECONDS))
+            travel = max(-MAX_SWEEP, min(MAX_SWEEP, wrap(target - f["yaw"])))
+            self.turn = (target, f["yaw"], travel, t - 0.025, random.random() * 2)
+        _, start, travel, begun, mix = self.turn
+        done = (t - begun) / TURN_SECONDS
+        return target if done >= 1 else wrap(start + travel * turn_progress(to_blocks, mix, done))
 
     def _sweep_pitch(self, t):
         span = SWEEP_HI - SWEEP_LO
@@ -107,7 +136,7 @@ class LunarBridge:
             facing = abs(wrap(self.heading - f["yaw"])) < 25
             for key, down in (("s", False), ("w", facing), ("ctrl", facing), ("space", facing)):
                 self.keys.set(key, down)
-            yaw = self.heading if not self.jumps else self._turn_yaw(f, self.heading, TO_FORWARD, t)
+            yaw = self.heading if not self.jumps else self._turn_yaw(f, self.heading, False, t)
             self._aim(f, yaw, FORWARD_PITCH)
             return True
         # airborne
@@ -124,7 +153,7 @@ class LunarBridge:
         if self.stage == "LANDING":
             self.keys.set("s", False)
             self.keys.set("w", facing); self.keys.set("ctrl", facing)
-            self._aim(f, self._turn_yaw(f, self.heading, TO_FORWARD, t), FORWARD_PITCH)
+            self._aim(f, self._turn_yaw(f, self.heading, False, t), FORWARD_PITCH)
             return True
         looking_back = abs(wrap(self.back - f["yaw"])) < 45
         if looking_back:
@@ -136,7 +165,7 @@ class LunarBridge:
         if valid:
             self.hold_until = t + 0.09
         pitch = f["pitch"] if t < self.hold_until else self._sweep_pitch(t - self.air_since)
-        self._aim(f, self._turn_yaw(f, self.back, TO_BLOCKS, t), pitch)
+        self._aim(f, self._turn_yaw(f, self.back, True, t), pitch)
         if valid and t - self.last_click >= CLICK_COOLDOWN:
             self.keys.right_button(True)
             self.release_at, self.last_click, self.placed = t + CLICK_HOLD, t, self.placed + 1
