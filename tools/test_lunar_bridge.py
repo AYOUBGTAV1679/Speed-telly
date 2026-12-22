@@ -16,8 +16,9 @@ class Rig:
         self.frames = list(frames) if isinstance(frames, list) else frames
         self.keys = Keys(lambda s, up: self.events.append(("key", s, up)), lambda fl, dx=0, dy=0: self.events.append(("mouse", fl)))
         self.logs = []
-        self.bridge = LunarBridge(self.next, self.keys, lambda dx, dy: self.mouse_moves.append((dx, dy)),
-                                  0.0768, -0.0768, heading, now=lambda: self.t, log=self.logs.append)
+        self.bridge = LunarBridge(self.next, self.keys, self.look, heading, now=lambda: self.t, log=self.logs.append)
+    def look(self, yaw, pitch):
+        self.mouse_moves.append((yaw, pitch)); return "OK|AIM"
     def next(self):
         return self.frames.pop(0) if isinstance(self.frames, list) else self.frames()
     def step(self, dt=0.01):
@@ -37,7 +38,7 @@ class BridgeLogic(unittest.TestCase):
 
     def test_grounded_but_turned_away_does_not_walk(self):
         r = Rig([frame(yaw=170.0)]); r.step()
-        self.assertEqual(r.down(), set()); self.assertTrue(r.mouse_moves and r.mouse_moves[0][0] != 0)
+        self.assertEqual(r.down(), set()); self.assertTrue(r.mouse_moves and r.mouse_moves[0][0] != 170.0)
 
     def test_valid_face_is_clicked_once_with_cooldown(self):
         air = dict(ground=False, y=28.0, my=0.2, yaw=180.0, pitch=70.0, hit=1, side=3, by=26)
@@ -57,7 +58,7 @@ class BridgeLogic(unittest.TestCase):
 
     def test_landing_turns_forward(self):
         r = Rig([frame(), frame(ground=False, y=27.5, my=-0.3, yaw=180.0, pitch=70.0)]); r.step(); r.step()
-        self.assertTrue(r.mouse_moves[-1][0] != 0)
+        self.assertTrue(r.mouse_moves[-1][0] != 180.0)
         self.assertNotIn(0x11, r.down())
 
     def test_stops_release_everything(self):
@@ -71,6 +72,10 @@ class BridgeLogic(unittest.TestCase):
         r = Rig([frame()] + [None] * 60); r.step()
         results = [r.step() for _ in range(45)]
         self.assertIn(False, results); self.assertFalse(r.keys.held)
+
+    def test_refused_camera_stops(self):
+        r = Rig([frame(yaw=170.0), frame()]); r.bridge.look = lambda y, p: "ERR|NOT_SINGLEPLAYER"
+        r.step(); self.assertFalse(r.step()); self.assertFalse(r.keys.held)
 
     def test_sweep_stays_in_range(self):
         r = Rig([frame()]); targets = {r.bridge._sweep_pitch(t / 10) for t in range(100)}
@@ -87,10 +92,10 @@ class Sim(unittest.TestCase):
                          hit=1 if hit_ok else 0, side=3 if hit_ok else 0, by=26 if hit_ok else 0)
         rig.frames = read
         rig.bridge.frame = read
-        orig_mouse = rig.bridge.mouse
-        def mouse(dx, dy):
-            s["yaw"] += dx * 0.0768; s["pitch"] = max(-90, min(90, s["pitch"] + dy * -0.0768))
-        rig.bridge.mouse = mouse
+        def look(yaw, pitch):
+            s["yaw"], s["pitch"] = yaw, pitch
+            return "OK|AIM"
+        rig.bridge.look = look
         for i in range(1500):
             rig.t += 0.01
             rig.keys.send_key = rig.keys.send_key

@@ -60,9 +60,9 @@ def snap_heading(yaw: float) -> int:
 
 
 class LunarBridge:
-    def __init__(self, frame, keys, mouse, deg_x, deg_y, heading, now=time.monotonic, log=lambda m: None):
-        self.frame, self.keys, self.mouse = frame, keys, mouse
-        self.deg_x, self.deg_y, self.heading = deg_x, deg_y, heading
+    def __init__(self, frame, keys, look, heading, now=time.monotonic, log=lambda m: None):
+        self.frame, self.keys, self.look = frame, keys, look
+        self.heading = heading
         self.back = (heading + 180) % 360
         self.side = SIDE_FOR_YAW[heading]
         self.now, self.log = now, log
@@ -76,6 +76,7 @@ class LunarBridge:
         self.hold_until = 0.0
         self.last_pitch = None
         self.stopped = None
+        self.refused = None
         # Stages follow BridgeCycle.java: takeoff, flight, placing, landing, then rebound.
         self.stage = "TAKEOFF"
         self.jump_blocks = 0
@@ -89,11 +90,10 @@ class LunarBridge:
         return False
 
     def _aim(self, f, yaw, pitch):
-        dyaw, dpitch = wrap(yaw - f["yaw"]), pitch - f["pitch"]
-        dx = max(-3000, min(3000, round(0.85 * dyaw / self.deg_x))) if abs(dyaw) > 0.4 else 0
-        dy = max(-3000, min(3000, round(0.85 * dpitch / self.deg_y))) if abs(dpitch) > 0.4 else 0
-        if dx or dy:
-            self.mouse(dx, dy)
+        if abs(wrap(yaw - f["yaw"])) > 0.05 or abs(pitch - f["pitch"]) > 0.05:
+            reply = self.look(yaw % 360, pitch)
+            if reply != "OK|AIM":
+                self.refused = reply or "no reply"
 
     def _turn_yaw(self, f, target, to_blocks, t):
         """Yaw to hold now on the way to target, on the original mod's turn path."""
@@ -123,6 +123,8 @@ class LunarBridge:
         self.missing = 0
         if f["screen_open"]:
             return self.stop("a menu opened or the mouse was released")
+        if self.refused:
+            return self.stop("camera refused: " + self.refused)
         if f["ground"]:
             if self.y0 is None:
                 self.y0, self.support_y = f["y"], math.floor(f["y"] - 1e-3)   # block layer under the feet

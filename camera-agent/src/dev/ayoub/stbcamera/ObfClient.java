@@ -134,6 +134,24 @@ final class ObfClient {
     }
 
     /** ground, motion and the crosshair target; ground is the third boolean, as in vanilla Entity. */
+    /** Sets the view angles directly, as the original mod does with setAngles. Singleplayer only. */
+    static synchronized String aim(double yaw, double pitch) throws Exception {
+        boolean own = false;
+        for (Thread t : Thread.getAllStackTraces().keySet()) if ("Server thread".equals(t.getName()) && t.isAlive()) own = true;
+        if (!own) return "ERR|NOT_SINGLEPLAYER|camera control works only in your own world";
+        Object p = player();
+        if (p == null || floats.length < 4) return "ERR|NO_PLAYER";
+        float dy = (float) (((yaw - floats[0].getFloat(p)) % 360 + 540) % 360 - 180);
+        float next = (float) Math.max(-90, Math.min(90, pitch));
+        float dp = next - floats[1].getFloat(p);
+        // floats 2 and 3 are the previous-tick angles; moving both keeps rendering smooth.
+        floats[0].setFloat(p, floats[0].getFloat(p) + dy);
+        floats[2].setFloat(p, floats[2].getFloat(p) + dy);
+        floats[1].setFloat(p, next);
+        floats[3].setFloat(p, floats[3].getFloat(p) + dp);
+        return "OK|AIM";
+    }
+
     static String extra() throws Exception {
         Object p = player();
         if (p == null) return "EXTRA|WAITING";

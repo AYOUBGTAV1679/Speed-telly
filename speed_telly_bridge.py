@@ -181,6 +181,10 @@ class CameraAgentClient:
             return None
         return dict(part.split("=", 1) for part in raw.split("|")[1:] if "=" in part)
 
+    def aim(self, yaw, pitch):
+        """Set the view angles inside the game (read-only clients, own world only)."""
+        return self._request("AIM %.4f %.4f" % (yaw, pitch), 0.4)
+
     def frame(self):
         """One round trip: angles, position, ground, motion and crosshair (read-only clients)."""
         raw = self._request("FRAME", 0.4)
@@ -407,11 +411,9 @@ def main():
             first = client.frame()
             if not first or first["screen_open"]:
                 raise RuntimeError("The game is not in focus with the mouse captured")
-            look = mouse_look.MouseLook(client.status, cancelled=bridge_stop.is_set)
-            look.calibrate()
             heading = lunar_bridge.snap_heading(first["yaw"])
-            messages.put(("LOG", "Heading %d deg, %.4f deg/count. Go." % (heading, abs(look.deg_x))))
-            bridge = lunar_bridge.LunarBridge(client.frame, keys, game_input_mouse, look.deg_x, look.deg_y, heading,
+            messages.put(("LOG", "Heading %d deg. Go." % heading))
+            bridge = lunar_bridge.LunarBridge(client.frame, keys, client.aim, heading,
                                               log=lambda m: messages.put(("LOG", m)))
             while not bridge_stop.is_set() and bridge.step():
                 if game_input.emergency_key_down():
@@ -428,9 +430,6 @@ def main():
         finally:
             keys.release_all()
             bridge_running.clear()
-
-    def game_input_mouse(dx, dy):
-        mouse_look.send_relative(dx, dy)
 
     def start_bridge(countdown=True):
         if bridge_running.is_set():
