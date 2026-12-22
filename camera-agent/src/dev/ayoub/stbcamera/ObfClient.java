@@ -22,7 +22,8 @@ final class ObfClient {
     private static Class<?> root;
     private static Method grabbed;
     private static int posBase = -1;
-    private static Field hitField, hitType, hitSide;
+    private static Field hitField, hitType, hitSide, hitPos;
+    private static Field[] posInts = new Field[0];
     private static Field[] bools = new Field[0];
     private static volatile String watchResult = "NONE";
 
@@ -85,7 +86,19 @@ final class ObfClient {
                     int n = e.getType().getEnumConstants().length;
                     if (n == 3) type = e; else if (n == 6) side = e;
                 }
-                if (type != null && side != null) { f.setAccessible(true); type.setAccessible(true); side.setAccessible(true); hitField = f; hitType = type; hitSide = side; break; }
+                Field blockPos = null; Field[] ints = new Field[0];
+                for (Field e : t.getDeclaredFields()) {   // BlockPos: a class whose ancestor holds three ints
+                    Class<?> et = e.getType();
+                    if (Modifier.isStatic(e.getModifiers()) || et.isPrimitive() || et.getName().startsWith("java.")) continue;
+                    for (Class<?> k = et; k != null && k != Object.class; k = k.getSuperclass()) {
+                        List<Field> iv = new ArrayList<Field>();
+                        for (Field x : k.getDeclaredFields()) if (!Modifier.isStatic(x.getModifiers()) && x.getType() == int.class) iv.add(x);
+                        if (iv.size() == 3) { blockPos = e; ints = iv.toArray(new Field[0]); break; }
+                    }
+                    if (blockPos != null) break;
+                }
+                if (type != null && side != null) {
+                    if (blockPos != null) { blockPos.setAccessible(true); for (Field x : ints) x.setAccessible(true); hitPos = blockPos; posInts = ints; } f.setAccessible(true); type.setAccessible(true); side.setAccessible(true); hitField = f; hitType = type; hitSide = side; break; }
             }
             PLAYERS.addAll(found);
             doubles = ds.toArray(new Field[0]); floats = fs.toArray(new Field[0]);
@@ -113,6 +126,27 @@ final class ObfClient {
         return new double[] {
             posBase < 0 ? 0 : d[posBase + 3], posBase < 0 ? 0 : d[posBase + 4], posBase < 0 ? 0 : d[posBase + 5],
             floats[0].getFloat(p), floats[1].getFloat(p), menu };
+    }
+
+    /** ground, motion and the crosshair target; ground is the third boolean, as in vanilla Entity. */
+    static String extra() throws Exception {
+        Object p = player();
+        if (p == null) return "EXTRA|WAITING";
+        double[] d = new double[doubles.length];
+        for (int i = 0; i < d.length; i++) d[i] = doubles[i].getDouble(p);
+        if (posBase < 0) posBase = locate(d);
+        int m = posBase < 0 ? -1 : posBase + 6;
+        StringBuilder o = new StringBuilder("EXTRA|ground=").append(bools.length > 2 && bools[2].getBoolean(p) ? 1 : 0);
+        o.append(String.format(java.util.Locale.ROOT, "|mx=%.4f|my=%.4f|mz=%.4f", m < 0 ? 0 : d[m], m < 0 ? 0 : d[m + 1], m < 0 ? 0 : d[m + 2]));
+        int type = -1, side = -1; String pos = "|bx=0|by=0|bz=0";
+        Object hit = hitField == null ? null : hitField.get(self.get(null));
+        if (hit != null) {
+            Object ty = hitType.get(hit), sd = hitSide.get(hit);
+            type = ty == null ? -1 : ((Enum<?>) ty).ordinal(); side = sd == null ? -1 : ((Enum<?>) sd).ordinal();
+            Object bp = hitPos == null ? null : hitPos.get(hit);
+            if (bp != null && posInts.length == 3) pos = "|bx=" + posInts[0].getInt(bp) + "|by=" + posInts[1].getInt(bp) + "|bz=" + posInts[2].getInt(bp);
+        }
+        return o.append("|hit=").append(type).append("|side=").append(side).append(pos).toString();
     }
 
     /** prevPos then pos are two consecutive near-equal triples of doubles. */

@@ -173,6 +173,12 @@ class CameraAgentClient:
             return None
         return dict(part.split("=", 1) for part in raw.split("|")[1:] if "=" in part)
 
+    def extra(self):
+        raw = self._request("EXTRA", 0.6)
+        if not raw or not raw.startswith("EXTRA|") or raw.count("=") < 5:
+            return None
+        return dict(part.split("=", 1) for part in raw.split("|")[1:] if "=" in part)
+
     def attach_for_diagnosis(self, candidate):
         try:
             return self.attach(candidate)
@@ -328,6 +334,9 @@ def main():
                                font=("Consolas", 9), anchor="w")
     telemetry_label.pack(fill="x", pady=(4, 0))
 
+    extra_label = tk.Label(status_box, text="", bg=PANEL, fg=FG, font=("Consolas", 9), anchor="w")
+    extra_label.pack(fill="x")
+
     def set_row(key, value, good):
         label, widget = rows[key]
         widget.configure(text="%s: %s" % (label, value), fg=GREEN if good else WARNING)
@@ -472,7 +481,7 @@ def main():
     def status_worker():
         while not state["closing"]:
             current = client.state()
-            messages.put(("STATE", current, client.status() if current else None))
+            messages.put(("STATE", current, client.status() if current else None, client.extra() if current else None))
             time.sleep(0.6)
 
     def poll():
@@ -506,7 +515,7 @@ def main():
                 set_row("jvm", "detected" if good else "not verified", bool(good))
                 log("Found %d Java process(es), %d verified as Minecraft." % (len(item[1]), len(good)))
             elif item[0] == "STATE":
-                _kind, info, telemetry = item
+                _kind, info, telemetry, extra = item
                 info = info or {}
                 set_row("agent", "yes, PID " + info["pid"] if info else "no", bool(info))
                 set_row("server", "running" if info else "not running", bool(info))
@@ -522,6 +531,15 @@ def main():
                 telemetry_label.configure(
                     text="Player  X={x:.2f}  Y={y:.2f}  Z={z:.2f}   Yaw={yaw:.1f}°  Pitch={pitch:.1f}°".format(**telemetry)
                     if telemetry else "Player: —")
+                sides = ("down", "UP", "north", "south", "west", "east")
+                if extra:
+                    hit = int(extra["hit"])
+                    aim = "BLOCK %s face of (%s, %s, %s)" % (sides[int(extra["side"])] if 0 <= int(extra["side"]) < 6 else "?",
+                                                           extra["bx"], extra["by"], extra["bz"]) if hit == 1 else ("entity" if hit == 2 else "nothing")
+                    extra_label.configure(text="Ground: %s   Motion Y: %.3f   Crosshair: %s" % (
+                        "YES" if extra["ground"] == "1" else "no", float(extra["my"]), aim))
+                else:
+                    extra_label.configure(text="")
                 if core != state["core"]:
                     state["core"] = core
                     if info:

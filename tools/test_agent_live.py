@@ -159,6 +159,9 @@ try:
     assert abs(a["x"] - 100.6) < .01 and abs(a["y"] - 64) < .01 and abs(a["z"] + 20.25) < .01, a
     assert b["yaw"] != a["yaw"] and -90 <= a["pitch"] <= 90, (a, b)
     assert c6._request("LOOK 5 5").startswith("ERR|READ_ONLY"); ok("scrambled client: player position and angles read by structure")
+    ex = c6.extra()
+    assert ex and ex["ground"] == "1" and ex["my"] == "0.0000" and (ex["bx"], ex["by"], ex["bz"]) == ("3", "4", "5"), ex
+    assert ex["hit"] in ("0", "1") and ex["side"] == "1", ex; ok("scrambled client: ground, motion and crosshair block position")
     w = c6.watch(2)
     assert w and "hit_field=1" in w and "hit_types_seen=[0, 1]" in w and "block_sides_seen=[1]" in w, w
     assert "1:toggles=" in w and "0:toggles=0" in w, w; ok("scrambled client: watch sees onGround toggles and crosshair hits")

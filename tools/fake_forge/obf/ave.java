@@ -16,7 +16,7 @@ class bet extends wn { }
 class wn extends pr { }
 class pr extends pk { }
 class pk {
-  public boolean spawn; public boolean air; public boolean flag2;
+  public boolean spawn; public boolean air; public boolean flag2 = true;
   public double weight = 1.0;
   public double prevA = 100.5, prevB = 64.0, prevC = -20.25;
   public double posA = 100.6, posB = 64.0, posC = -20.25;
@@ -27,4 +27,6 @@ class pk {
 
 enum pa { c, b, d }
 enum pb { a, f, g, h, i, j }
-class bzy { public pa t = pa.c; public pb s = pb.a; public Object blockPos; }
+class bzy { public pa t = pa.c; public pb s = pb.a; public bpos blockPos = new bpos(); }
+class vv { public int a = 3, b = 4, c = 5; }
+class bpos extends vv { }
