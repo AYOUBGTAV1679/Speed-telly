@@ -80,6 +80,14 @@ class BridgeLogic(unittest.TestCase):
         self.assertTrue(r.bridge.world_ok)
         self.assertAlmostEqual(r.mouse_moves[-1][1], 84.5, delta=1.0)
 
+    def test_flat_stroke_is_planned_and_followed(self):
+        air = dict(ground=False, y=28.0, my=0.16, mz=0.48, yaw=172.0, pitch=56.0, x=0.5, z=1.4)
+        r = Rig([frame(x=0.5, z=0.9), frame(**air), frame(**air)])
+        r.step(); r.step()
+        self.assertIsNotNone(r.bridge.line)
+        r.t += 0.1; r.bridge.step()
+        self.assertGreater(r.mouse_moves[-1][1], 56.0)
+
     def test_refused_camera_stops(self):
         r = Rig([frame(yaw=170.0), frame()]); r.bridge.look = lambda y, p: "ERR|NOT_SINGLEPLAYER"
         r.step(); self.assertFalse(r.step()); self.assertFalse(r.keys.held)

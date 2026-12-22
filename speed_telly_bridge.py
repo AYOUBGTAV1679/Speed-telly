@@ -199,7 +199,8 @@ class CameraAgentClient:
             extra = dict(item.split("=", 1) for item in part[9:] if "=" in item)
             return {"yaw": float(part[1]), "pitch": float(part[2]), "screen_open": bool(int(part[3])),
                     "x": float(part[5]), "y": float(part[6]), "z": float(part[7]),
-                    "ground": extra["ground"] == "1", "my": float(extra["my"]), "hit": int(extra["hit"]),
+                    "ground": extra["ground"] == "1", "my": float(extra["my"]),
+                    "mx": float(extra.get("mx", 0)), "mz": float(extra.get("mz", 0)), "hit": int(extra["hit"]),
                     "side": int(extra["side"]), "bx": int(extra["bx"]), "by": int(extra["by"]), "bz": int(extra["bz"])}
         except (ValueError, KeyError, IndexError):
             return None

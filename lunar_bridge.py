@@ -12,9 +12,10 @@ import random
 import time
 
 from mouse_look import wrap
+import flat_line
 
 SIDE_FOR_YAW = {0: 3, 90: 4, 180: 2, 270: 5}   # yaw -> EnumFacing ordinal of the face pointing along travel
-FORWARD_PITCH = 28.0
+FORWARD_PITCH = 56.0
 SWEEP_LO, SWEEP_HI, SWEEP_DEG_PER_S = 52.0, 88.0, 110.0
 CLICK_COOLDOWN, CLICK_HOLD = 0.11, 0.05
 TURN_SECONDS = 0.15    # ENTRY_TICKS = 3 in SprintBridge.java
@@ -80,6 +81,7 @@ class LunarBridge:
         self.refused = None
         # Stages follow BridgeCycle.java: takeoff, flight, placing, landing, then rebound.
         self.stage = "TAKEOFF"
+        self.line, self.line_t, self.takeoff_cell, self.side_sign = None, 0.0, None, 1
         self.jump_blocks = 0
         self.turn = None
 
@@ -105,18 +107,40 @@ class LunarBridge:
         done = (t - begun) / TURN_SECONDS
         return target if done >= 1 else wrap(start + travel * turn_progress(to_blocks, mix, done))
 
-    def _face_pitch(self, f):
-        """Pitch to the forward face of the last block placed, read from the world; None if unknown."""
+    def _direction(self):
+        return {0: (0, 1), 90: (-1, 0), 180: (0, -1), 270: (1, 0)}[self.heading]
+
+    def _last_block(self, f):
+        """(x, z) of the furthest block of the row, read from the world."""
         if not self.world_ok:
             return None
-        dx, dz = {0: (0, 1), 90: (-1, 0), 180: (0, -1), 270: (1, 0)}[self.heading]
-        x, z, y = math.floor(f["x"]), math.floor(f["z"]), self.support_y
-        last = None
+        dx, dz = self._direction()
+        x, z, last = math.floor(f["x"]), math.floor(f["z"]), None
         for i in range(-4, 3):   # contiguous row from behind the player forwards
-            if self.solid(x + dx * i, y, z + dz * i):
+            if self.solid(x + dx * i, self.support_y, z + dz * i):
                 last = (x + dx * i, z + dz * i)
             elif last:
                 break
+        return last
+
+    def _plan_stroke(self, f, t):
+        """One flat-row stroke from the live view, once the camera is looking back."""
+        cell = self._last_block(f) or self.takeoff_cell
+        if not cell:
+            return
+        self.side_sign = -self.side_sign
+        end = f["yaw"] + wrap(self.back + self.side_sign * (3.0 + 5.5 * random.random()) - f["yaw"])
+        bend = self.side_sign * random.uniform(0.55, 1.3) * random.choice((1, -1))
+        self.line = flat_line.plan((f["x"], f["y"], f["z"]), (f.get("mx", 0), f["my"], f.get("mz", 0)),
+                                   self.support_y + 1, (cell[0], self.support_y, cell[1]), self._direction(),
+                                   f["yaw"], f["pitch"], end, bend)
+        self.line_t = t
+
+    def _face_pitch(self, f):
+        """Pitch to the forward face of the last block placed, read from the world; None if unknown."""
+        dx, dz = self._direction()
+        y = self.support_y
+        last = self._last_block(f)
         if not last:
             return None
         face_x, face_z = last[0] + .5 + dx * .5, last[1] + .5 + dz * .5
@@ -157,6 +181,7 @@ class LunarBridge:
                 if not self.jump_blocks:
                     return self.stop("landed without placing a block")
                 self.jump_blocks, self.stage = 0, "TAKEOFF"
+            self.line, self.takeoff_cell = None, (math.floor(f["x"]), math.floor(f["z"]))
             if self.world_ok is None and self.solid:
                 # Trust block answers only if the floor reads solid and the sky reads empty.
                 x, z = math.floor(f["x"]), math.floor(f["z"])
@@ -190,16 +215,27 @@ class LunarBridge:
             self.stage = "PLACING"
         self.keys.set("w", facing); self.keys.set("ctrl", facing)
         self.keys.set("s", looking_back)   # facing back, S carries the player along the bridge
+        if self.line is None and abs(wrap(self.back - f["yaw"])) < 15:
+            self._plan_stroke(f, t)
         valid = (f["hit"] == 1 and f["side"] == self.side and f["by"] == self.support_y
-                 and abs(wrap(self.back - f["yaw"])) < 12)
+                 and abs(wrap(self.back - f["yaw"])) < (30 if self.line else 12))
+        if self.line:   # follow the original flat stroke: yaw is a function of pitch
+            pitch = self.line.pitch((t - self.line_t) * 20 * flat_line.STEP)
+            self._aim(f, wrap(self.line.yaw(pitch)), pitch)
+            self._click(valid, t)
+            return True
         if valid:
             self.hold_until = t + 0.09
         pitch = f["pitch"] if t < self.hold_until else self._face_pitch(f)
         if pitch is None:
             pitch = self._sweep_pitch(t - self.air_since)
         self._aim(f, self._turn_yaw(f, self.back, True, t), pitch)
-        if valid and t - self.last_click >= CLICK_COOLDOWN:
-            self.keys.right_button(True)
-            self.release_at, self.last_click, self.placed = t + CLICK_HOLD, t, self.placed + 1
-            self.jump_blocks += 1
+        self._click(valid, t)
         return True
+
+    def _click(self, valid, t):
+        # One use per game tick at most, as the original's cadence.
+        if valid and t - self.last_click >= (0.05 if self.line else CLICK_COOLDOWN):
+            self.keys.right_button(True)
+            self.release_at, self.last_click, self.placed = t + (0.025 if self.line else CLICK_HOLD), t, self.placed + 1
+            self.jump_blocks += 1
