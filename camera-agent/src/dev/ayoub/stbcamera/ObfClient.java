@@ -293,6 +293,15 @@ final class ObfClient {
         return worldGetBlock.invoke(world, blockPosCtor.newInstance(x, y, z));
     }
 
+    /** Is the block at these coordinates a full cube? "?" when this client cannot be asked. */
+    static String solid(int x, int y, int z) {
+        try {
+            if (!findWorld()) return "SOLID|?";
+            Object world = worldField.get(self.get(null)), state = query(world, x, y, z);
+            return "SOLID|" + (state != null && (Boolean) blockFullCube.invoke(state) ? "1" : "0");
+        } catch (Throwable ex) { return "SOLID|?"; }
+    }
+
     static String dump() {
         if (mc == null) return "|obf=0";
         StringBuilder out = new StringBuilder("|obf=1|obf_mc=").append(mc.getName())

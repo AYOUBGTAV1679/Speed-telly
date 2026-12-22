@@ -73,6 +73,13 @@ class BridgeLogic(unittest.TestCase):
         results = [r.step() for _ in range(45)]
         self.assertIn(False, results); self.assertFalse(r.keys.held)
 
+    def test_pitch_aims_at_last_block_from_world(self):
+        world = lambda x, y, z: y == 26 and x == 0 and z <= 1
+        air = frame(ground=False, y=28.0, my=0.2, yaw=180.0, pitch=60.0, x=0.5, z=2.3)
+        r = Rig([frame(x=0.5, z=0.5), air]); r.bridge.solid = world; r.step(); r.step()
+        self.assertTrue(r.bridge.world_ok)
+        self.assertAlmostEqual(r.mouse_moves[-1][1], 84.5, delta=1.0)
+
     def test_refused_camera_stops(self):
         r = Rig([frame(yaw=170.0), frame()]); r.bridge.look = lambda y, p: "ERR|NOT_SINGLEPLAYER"
         r.step(); self.assertFalse(r.step()); self.assertFalse(r.keys.held)

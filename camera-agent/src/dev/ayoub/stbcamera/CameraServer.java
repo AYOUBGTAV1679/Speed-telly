@@ -77,6 +77,8 @@ final class CameraServer {
             if (GameCamera.readOnly && ("ENABLE".equals(cmd) || "LOOK".equals(cmd) || "ROTATE".equals(cmd)
                     || "TURN".equals(cmd) || "RESET".equals(cmd)))
                 return "ERR|READ_ONLY|This client has no Forge; camera control is done by the EXE with mouse input";
+            if ("SOLID".equals(cmd) && p.length == 4)
+                return GameCamera.readOnly ? ObfClient.solid(Integer.parseInt(p[1]), Integer.parseInt(p[2]), Integer.parseInt(p[3])) : "SOLID|?";
             if ("AIM".equals(cmd) && p.length == 3)
                 return GameCamera.readOnly ? ObfClient.aim(num(p[1]), num(p[2])) : "ERR|UNSUPPORTED";
             if ("STATE".equals(cmd) && p.length == 1) return GameCamera.state();

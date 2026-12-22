@@ -60,7 +60,8 @@ def snap_heading(yaw: float) -> int:
 
 
 class LunarBridge:
-    def __init__(self, frame, keys, look, heading, now=time.monotonic, log=lambda m: None):
+    def __init__(self, frame, keys, look, heading, now=time.monotonic, log=lambda m: None, solid=None):
+        self.solid, self.world_ok = solid, None
         self.frame, self.keys, self.look = frame, keys, look
         self.heading = heading
         self.back = (heading + 180) % 360
@@ -104,6 +105,27 @@ class LunarBridge:
         done = (t - begun) / TURN_SECONDS
         return target if done >= 1 else wrap(start + travel * turn_progress(to_blocks, mix, done))
 
+    def _face_pitch(self, f):
+        """Pitch to the forward face of the last block placed, read from the world; None if unknown."""
+        if not self.world_ok:
+            return None
+        dx, dz = {0: (0, 1), 90: (-1, 0), 180: (0, -1), 270: (1, 0)}[self.heading]
+        x, z, y = math.floor(f["x"]), math.floor(f["z"]), self.support_y
+        last = None
+        for i in range(-4, 3):   # contiguous row from behind the player forwards
+            if self.solid(x + dx * i, y, z + dz * i):
+                last = (x + dx * i, z + dz * i)
+            elif last:
+                break
+        if not last:
+            return None
+        face_x, face_z = last[0] + .5 + dx * .5, last[1] + .5 + dz * .5
+        if (f["x"] - face_x) * dx + (f["z"] - face_z) * dz <= 0.02:
+            return None   # not yet past the face, so it cannot be seen
+        flat = math.hypot(face_x - f["x"], face_z - f["z"])
+        pitch = math.degrees(math.atan2(f["y"] + 1.62 - (y + .5), flat))
+        return max(SWEEP_LO, min(SWEEP_HI, pitch))
+
     def _sweep_pitch(self, t):
         span = SWEEP_HI - SWEEP_LO
         phase = (t * SWEEP_DEG_PER_S) % (2 * span)
@@ -135,6 +157,12 @@ class LunarBridge:
                 if not self.jump_blocks:
                     return self.stop("landed without placing a block")
                 self.jump_blocks, self.stage = 0, "TAKEOFF"
+            if self.world_ok is None and self.solid:
+                # Trust block answers only if the floor reads solid and the sky reads empty.
+                x, z = math.floor(f["x"]), math.floor(f["z"])
+                self.world_ok = (self.solid(x, self.support_y, z) is True
+                                 and self.solid(x, self.support_y + 220, z) is False)
+                self.log("World reading: %s" % ("on" if self.world_ok else "off, using the pitch sweep"))
             facing = abs(wrap(self.heading - f["yaw"])) < 25
             for key, down in (("s", False), ("w", facing), ("ctrl", facing), ("space", facing)):
                 self.keys.set(key, down)
@@ -166,7 +194,9 @@ class LunarBridge:
                  and abs(wrap(self.back - f["yaw"])) < 12)
         if valid:
             self.hold_until = t + 0.09
-        pitch = f["pitch"] if t < self.hold_until else self._sweep_pitch(t - self.air_since)
+        pitch = f["pitch"] if t < self.hold_until else self._face_pitch(f)
+        if pitch is None:
+            pitch = self._sweep_pitch(t - self.air_since)
         self._aim(f, self._turn_yaw(f, self.back, True, t), pitch)
         if valid and t - self.last_click >= CLICK_COOLDOWN:
             self.keys.right_button(True)
