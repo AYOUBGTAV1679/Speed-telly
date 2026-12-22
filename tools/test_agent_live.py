@@ -168,7 +168,10 @@ try:
     w = c6.watch(2)
     assert w and "hit_field=1" in w and "hit_types_seen=[0, 1]" in w and "block_sides_seen=[1]" in w, w
     assert "1:toggles=" in w and "0:toggles=0" in w, w; ok("scrambled client: watch sees onGround toggles and crosshair hits")
-    path, raw = c6.diagnose(); assert "obf=1" in raw and "obf_pos_base=1" in raw, raw; ok("scrambled client: DIAG entity dump")
+    path, raw = c6.diagnose()
+    assert "WORLDPROBE|found=1" in raw and "below_full=1" in raw and "sky_full=0" in raw and "below_is_sky_instance=0" in raw, raw
+    ok("scrambled client: world block probe finds solid-ground vs sky by structure")
+    assert "obf=1" in raw and "obf_pos_base=1" in raw, raw; ok("scrambled client: DIAG entity dump")
     c6.close()
 finally:
     ob.kill()

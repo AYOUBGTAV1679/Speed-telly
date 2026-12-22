@@ -3,6 +3,7 @@ public class ave {
   public String zzTitle = "x";
   public volatile bew qwerty;
   public bzy mo = new bzy();
+  public wld level = new wld();
   public Object a(Runnable r) { return null; }
   public static void main(String[] a) throws Exception {
     System.out.println("READY");
@@ -27,6 +28,13 @@ class pk {
 
 enum pa { c, b, d }
 enum pb { a, f, g, h, i, j }
-class bzy { public pa t = pa.c; public pb s = pb.a; public bpos blockPos = new bpos(); }
+class bzy { public pa t = pa.c; public pb s = pb.a; public bps blockPos = new bps(3,4,5); }
 class vv { public int a = 3, b = 4, c = 5; }
 class bpos extends vv { }
+
+class bps { public int x,y,z; public bps(int x,int y,int z){this.x=x;this.y=y;this.z=z;} }
+class bst { boolean full; bst(boolean f){full=f;} public boolean m(){return full;} }
+class wld {
+  static final bst AIR=new bst(false), STONE=new bst(true);
+  public bst q(bps p){ return p.y<64 ? STONE : AIR; }
+}

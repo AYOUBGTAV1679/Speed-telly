@@ -26,6 +26,9 @@ final class ObfClient {
     private static Field[] posInts = new Field[0];
     private static Field[] bools = new Field[0];
     private static volatile String watchResult = "NONE";
+    private static Field worldField;
+    private static Method worldGetBlock, blockFullCube;
+    private static Class<?> blockPosClass, blockStateClass;
 
     static synchronized boolean find(Instrumentation inst) {
         if (mc != null) return true;
@@ -98,7 +101,7 @@ final class ObfClient {
                     if (blockPos != null) break;
                 }
                 if (type != null && side != null) {
-                    if (blockPos != null) { blockPos.setAccessible(true); for (Field x : ints) x.setAccessible(true); hitPos = blockPos; posInts = ints; } f.setAccessible(true); type.setAccessible(true); side.setAccessible(true); hitField = f; hitType = type; hitSide = side; break; }
+                    if (blockPos != null) { blockPos.setAccessible(true); for (Field x : ints) x.setAccessible(true); hitPos = blockPos; posInts = ints; blockPosClass = blockPos.getType(); } f.setAccessible(true); type.setAccessible(true); side.setAccessible(true); hitField = f; hitType = type; hitSide = side; break; }
             }
             PLAYERS.addAll(found);
             doubles = ds.toArray(new Field[0]); floats = fs.toArray(new Field[0]);
@@ -106,6 +109,8 @@ final class ObfClient {
             return true;
         } catch (Throwable ex) { return false; }
     }
+
+    private static int bit(boolean b) { return b ? 1 : 0; }
 
     private static Object player() throws Exception {
         Object game = self.get(null);
@@ -207,6 +212,68 @@ final class ObfClient {
         return "OK|WATCH_STARTED";
     }
     static String watchResult() { return "RUNNING".equals(watchResult) || "NONE".equals(watchResult) ? "WATCH|" + watchResult : watchResult; }
+
+    /** Looks for a World-like "getBlockState(BlockPos)" on the client, purely by method shape. */
+    private static boolean findWorld() {
+        if (worldGetBlock != null) return true;
+        if (blockPosClass == null) return false;
+        try {
+            Object game = self.get(null);
+            for (Field f : mc.getDeclaredFields()) {
+                Class<?> t = f.getType();
+                if (t.isPrimitive() || t.getName().startsWith("java.") || t == blockPosClass) continue;
+                for (Method m : t.getDeclaredMethods()) {
+                    Class<?>[] pt = m.getParameterTypes();
+                    if (pt.length == 1 && pt[0] == blockPosClass && m.getReturnType() != void.class && !m.getReturnType().isPrimitive()) {
+                        f.setAccessible(true); m.setAccessible(true);
+                        Object world = f.get(game);
+                        if (world == null) continue;
+                        Class<?> ret = m.getReturnType();
+                        Method fullCube = null;
+                        for (Method c : ret.getDeclaredMethods())
+                            if (c.getParameterTypes().length == 0 && c.getReturnType() == boolean.class) { fullCube = c; break; }
+                        if (fullCube == null) continue;
+                        fullCube.setAccessible(true);
+                        worldField = f; worldGetBlock = m; blockStateClass = ret; blockFullCube = fullCube;
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    /** Diagnostic only: reads one block state below the player's feet and one far above, by shape. Names only. */
+    static String probeWorld() {
+        try {
+            if (!findWorld()) return "WORLDPROBE|found=0";
+            Object game = self.get(null), player = player();
+            if (player == null) return "WORLDPROBE|found=1|no_player=1";
+            double[] d = new double[doubles.length];
+            for (int i = 0; i < d.length; i++) d[i] = doubles[i].getDouble(player);
+            if (posBase < 0) posBase = locate(d);
+            if (posBase < 0) return "WORLDPROBE|found=1|no_position=1";
+            int bx = (int) Math.floor(d[posBase + 3]), by = (int) Math.floor(d[posBase + 4]) - 1, bz = (int) Math.floor(d[posBase + 5]);
+            Object world = worldField.get(game);
+            Object below = query(world, bx, by, bz), sky = query(world, bx, by + 220, bz);
+            boolean belowFull = below != null && (Boolean) blockFullCube.invoke(below);
+            boolean skyFull = sky != null && (Boolean) blockFullCube.invoke(sky);
+            return "WORLDPROBE|found=1|world=" + worldField.getType().getName() + "|state=" + blockStateClass.getName()
+                    + "|below_full=" + bit(belowFull) + "|sky_full=" + bit(skyFull)
+                    + "|below_is_sky_instance=" + bit(below == sky) + "|below_class=" + (below == null ? "null" : below.getClass().getName());
+        } catch (Throwable ex) {
+            return "WORLDPROBE|error=" + ex.getClass().getSimpleName() + ":" + ex.getMessage();
+        }
+    }
+
+    private static java.lang.reflect.Constructor<?> blockPosCtor;
+    private static Object query(Object world, int x, int y, int z) throws Exception {
+        if (blockPosCtor == null) {
+            blockPosCtor = blockPosClass.getDeclaredConstructor(int.class, int.class, int.class);
+            blockPosCtor.setAccessible(true);
+        }
+        return worldGetBlock.invoke(world, blockPosCtor.newInstance(x, y, z));
+    }
 
     static String dump() {
         if (mc == null) return "|obf=0";

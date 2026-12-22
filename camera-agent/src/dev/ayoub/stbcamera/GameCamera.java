@@ -166,7 +166,7 @@ public final class GameCamera {
                 out.append("|setAngles=").append(setAngles(pt) != null ? 1 : 0);
             }
             out.append("|mc_named=").append(mc != null ? 1 : 0);
-            if (mc == null) { out.append(obfuscatedCandidates()); ObfClient.find(instrumentation); out.append(ObfClient.dump()); }
+            if (mc == null) { out.append(obfuscatedCandidates()); ObfClient.find(instrumentation); out.append(ObfClient.dump()); out.append("|"); out.append(ObfClient.probeWorld()); }
             java.util.Map<String, Integer> counts = new java.util.TreeMap<String, Integer>();
             for (Class<?> c : instrumentation.getAllLoadedClasses()) {
                 String n = c.getName();
