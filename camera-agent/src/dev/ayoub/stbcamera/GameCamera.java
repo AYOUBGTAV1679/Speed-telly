@@ -32,6 +32,12 @@ public final class GameCamera {
     private static final AtomicBoolean CORE_PANIC_REQUESTED = new AtomicBoolean(false);
     private GameCamera() { }
 
+    /** Read-only mode for clients we cannot drive yet: no pump thread, no hooks. */
+    static void diagOnly(Instrumentation inst) {
+        instrumentation = inst;
+        coreState = "DIAG_ONLY:agent attached for diagnosis; no control";
+    }
+
     static void start(Instrumentation inst) {
         instrumentation = inst;
         if (!RUNNING.compareAndSet(false, true)) return;
@@ -137,6 +143,8 @@ public final class GameCamera {
                     if (field(pt, n) != null) out.append(n).append(',');
                 out.append("|setAngles=").append(setAngles(pt) != null ? 1 : 0);
             }
+            out.append("|mc_named=").append(mc != null ? 1 : 0);
+            if (mc == null) out.append(obfuscatedCandidates());
             java.util.Map<String, Integer> counts = new java.util.TreeMap<String, Integer>();
             for (Class<?> c : instrumentation.getAllLoadedClasses()) {
                 String n = c.getName();
@@ -156,6 +164,38 @@ public final class GameCamera {
             for (int i = 0; i < Math.min(14, sorted.size()); i++) out.append(sorted.get(i).getKey()).append(':').append(sorted.get(i).getValue()).append(',');
         } catch (Throwable ex) { out.append("|error=").append(ex.getClass().getSimpleName()); }
         return out.toString().replace('\n', ' ');
+    }
+    /** Structure only: a short-named class with a static self-typed field and a Runnable-taking method. */
+    private static String obfuscatedCandidates() {
+        StringBuilder out = new StringBuilder();
+        int found = 0, nm = 0, shortNames = 0;
+        for (Class<?> c : instrumentation.getAllLoadedClasses()) {
+            String n = c.getName();
+            if (n.startsWith("net.minecraft.")) nm++;
+            if (n.indexOf('.') >= 0 || n.length() > 4 || n.startsWith("[")) continue;
+            shortNames++;
+            try {
+                boolean selfStatic = false, runnable = false;
+                for (Field f : c.getDeclaredFields())
+                    if (Modifier.isStatic(f.getModifiers()) && f.getType() == c) selfStatic = true;
+                for (Method m : c.getDeclaredMethods())
+                    for (Class<?> p : m.getParameterTypes()) if (p == Runnable.class) runnable = true;
+                if (!selfStatic || !runnable || found >= 3) continue;
+                found++;
+                out.append("|candidate=").append(n).append(" loader=")
+                   .append(c.getClassLoader() == null ? "boot" : c.getClassLoader().getClass().getName()).append(" fields=");
+                int shown = 0;
+                for (Field f : c.getDeclaredFields())
+                    if (shown++ < 45) out.append(Modifier.isStatic(f.getModifiers()) ? "S " : "").append(f.getName())
+                        .append(':').append(f.getType().getName()).append(',');
+                out.append(" runnable_methods=");
+                shown = 0;
+                for (Method m : c.getDeclaredMethods())
+                    for (Class<?> p : m.getParameterTypes())
+                        if (p == Runnable.class && shown++ < 6) out.append(m.getName()).append(',');
+            } catch (Throwable ignored) { }
+        }
+        return "|net_minecraft_classes=" + nm + "|short_named_classes=" + shortNames + out;
     }
     private static boolean has(String name, ClassLoader loader) {
         try { Class.forName(name, false, loader); return true; } catch (Throwable ex) { return false; }

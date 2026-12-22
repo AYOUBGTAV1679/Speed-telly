@@ -15,12 +15,12 @@ final class CameraServer {
     private static final AtomicBoolean STARTED = new AtomicBoolean(false);
     private CameraServer() { }
 
-    static synchronized void start(final int port, Instrumentation instrumentation) throws java.io.IOException {
+    static synchronized void start(final int port, Instrumentation instrumentation, boolean diagOnly) throws java.io.IOException {
         if (STARTED.get()) return;
         // Bind on the caller's thread so a failure reaches the EXE as a failed attach.
         final ServerSocket server = new ServerSocket(port, 32, InetAddress.getByName("127.0.0.1"));
         STARTED.set(true);
-        GameCamera.start(instrumentation);
+        if (diagOnly) GameCamera.diagOnly(instrumentation); else GameCamera.start(instrumentation);
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
                 try (ServerSocket owned = server) {

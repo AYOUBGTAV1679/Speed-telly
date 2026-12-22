@@ -130,3 +130,18 @@ try:
     c4.close()
 finally:
     nof.kill()
+
+# Obfuscated-name client (Lunar-like): normal attach is refused, diagnosis mode finds the Minecraft class by structure.
+(tmp / "ave.java").write_text("public class ave{private static ave S=new ave();public String thing;public int h;public Object a(Runnable r){return null;}public static void main(String[] a)throws Exception{System.out.println(1);Thread.sleep(60000);}}")
+subprocess.check_call(["javac", "--release", "8", "-d", str(tmp), str(tmp / "ave.java")])
+lun = subprocess.Popen([os.environ.get("TARGET_JAVA", "java"), "-cp", str(tmp), "ave"], stdout=subprocess.PIPE); lun.stdout.readline()
+try:
+    c5 = stb.CameraAgentClient(); cand = Candidate(lun.pid, arch=ARCH, status=VERIFIED)
+    print(c5.attach_for_diagnosis(cand))
+    assert c5.state()["core"].startswith("DIAG_ONLY") and c5.state()["control"] == "0"
+    assert c5._request("ENABLE").startswith("ERR"), "must not control a client it cannot drive"
+    path, raw = c5.diagnose()
+    assert "candidate=ave" in raw and "S S:ave" in raw and "a," in raw and "mc_named=0" in raw, raw; ok("obfuscated client: diagnosis finds the class")
+    c5.close()
+finally:
+    lun.kill()

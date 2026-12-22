@@ -7,6 +7,7 @@ public final class CameraAgent {
     public static void agentmain(String args, Instrumentation inst) { start(args, inst); }
     private static synchronized void start(String args, Instrumentation inst) {
         int port = 47623;
+        boolean diagOnly = args != null && args.contains("mode=diag");
         if (args != null) for (String item : args.split(",")) {
             String[] pair = item.trim().split("=", 2);
             if (pair.length == 2 && "port".equalsIgnoreCase(pair[0]))
@@ -14,12 +15,12 @@ public final class CameraAgent {
         }
         System.clearProperty("stbcamera.error");
         try {
-            boolean minecraft = false;
+            boolean minecraft = diagOnly;
             for (Class<?> c : inst.getAllLoadedClasses())
                 if ("net.minecraft.client.Minecraft".equals(c.getName())) { minecraft = true; break; }
             if (!minecraft) throw new IllegalStateException(
                     "This JVM has no net.minecraft.client.Minecraft class. It is not Minecraft Forge, or Forge is still loading.");
-            CameraServer.start(port, inst);
+            CameraServer.start(port, inst, diagOnly);
         } catch (Exception ex) {
             String why = ex instanceof java.net.BindException
                     ? "Port " + port + " is already in use (another attached Minecraft?). Close it and retry."

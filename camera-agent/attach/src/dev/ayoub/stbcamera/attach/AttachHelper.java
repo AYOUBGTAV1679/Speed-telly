@@ -22,13 +22,13 @@ public final class AttachHelper {
                 } finally { vm.detach(); }
                 return;
             }
-            if (args.length == 3 && "attach".equals(args[0])) {
+            if ((args.length == 3 || args.length == 4) && "attach".equals(args[0])) {
                 File jar = new File(args[2]).getAbsoluteFile();
                 if (!jar.isFile()) throw new IllegalArgumentException("Agent JAR not found: " + jar);
                 VirtualMachine vm = VirtualMachine.attach(args[1]);
                 try {
                     try {
-                        vm.loadAgent(jar.getPath(), "port=47623");
+                        vm.loadAgent(jar.getPath(), "port=47623" + (args.length == 4 ? "," + args[3] : ""));
                     } catch (AgentLoadException | AgentInitializationException ex) {
                         // A newer tool with a Java 8 target reports results as bare numbers:
                         // "0" is success, others (e.g. 102) mean agentmain threw.

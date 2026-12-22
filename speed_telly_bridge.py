@@ -172,6 +172,14 @@ class CameraAgentClient:
             return None
         return dict(part.split("=", 1) for part in raw.split("|")[1:] if "=" in part)
 
+    def attach_for_diagnosis(self, candidate):
+        try:
+            return self.attach(candidate)
+        except RuntimeError as exc:
+            if "no net.minecraft.client.Minecraft" not in str(exc):
+                raise
+            return self.attach(candidate, "diag")
+
     def diagnose(self):
         raw = self._request("DIAG", 2.0)
         if not raw or not raw.startswith("DIAG"):
@@ -188,7 +196,7 @@ class CameraAgentClient:
         first = self._request("DISABLE", 0.5)
         return self.panic_core() and bool(first and first.startswith("OK|"))
 
-    def attach(self, candidate):
+    def attach(self, candidate, mode=None):
         if candidate.attach_disabled:
             raise RuntimeError("This launcher starts Java with -XX:+DisableAttachMechanism. "
                                "Remove it from the JVM arguments and restart Minecraft.")
@@ -198,7 +206,7 @@ class CameraAgentClient:
                 return "Already attached to PID %d." % candidate.pid
             raise RuntimeError("Port %d belongs to another attached Minecraft (PID %s). Close it first."
                                % (PORT, current.get("pid")))
-        result = self._run_helper(candidate.arch, ["attach", str(candidate.pid), self._stable_agent()], 25)
+        result = self._run_helper(candidate.arch, ["attach", str(candidate.pid), self._stable_agent()] + (["mode=" + mode] if mode else []), 25)
         if "ATTACHED|" not in result:
             raise RuntimeError(result or "Attach helper did not confirm injection")
         deadline = time.monotonic() + 10.0
@@ -371,10 +379,17 @@ def main():
 
     def diagnose_worker():
         try:
+            if not client.state():
+                picked = tree.selection()
+                target = jvm_discovery.choose(list(found.values()), int(picked[0]) if picked else None)
+                messages.put(("LOG", client.attach_for_diagnosis(target)))
             path, raw = client.diagnose()
+            try:
+                os.startfile(path)
+            except Exception:
+                pass
             messages.put(("LOG", "Diagnostics saved to " + path))
-            for part in raw.split("|")[1:]:
-                messages.put(("LOG", "  " + part[:200]))
+            messages.put(("LOG", "Report opened in Notepad; send a photo of it."))
         except Exception as exc:
             messages.put(("LOG", "Diagnose failed: " + str(exc)))
 
