@@ -22,6 +22,8 @@ import threading
 import time
 
 import jvm_discovery
+import game_input
+import lunar_bridge
 import mouse_look
 
 APP_NAME = "SPEED TELLY BRIDGE — Standalone Launcher"
@@ -179,6 +181,21 @@ class CameraAgentClient:
             return None
         return dict(part.split("=", 1) for part in raw.split("|")[1:] if "=" in part)
 
+    def frame(self):
+        """One round trip: angles, position, ground, motion and crosshair (read-only clients)."""
+        raw = self._request("FRAME", 0.4)
+        if not raw or not raw.startswith("FRAME|") or raw.count("|") < 17:
+            return None
+        part = raw.split("|")
+        try:
+            extra = dict(item.split("=", 1) for item in part[9:] if "=" in item)
+            return {"yaw": float(part[1]), "pitch": float(part[2]), "screen_open": bool(int(part[3])),
+                    "x": float(part[5]), "y": float(part[6]), "z": float(part[7]),
+                    "ground": extra["ground"] == "1", "my": float(extra["my"]), "hit": int(extra["hit"]),
+                    "side": int(extra["side"]), "bx": int(extra["bx"]), "by": int(extra["by"]), "bz": int(extra["bz"])}
+        except (ValueError, KeyError, IndexError):
+            return None
+
     def attach_for_diagnosis(self, candidate):
         try:
             return self.attach(candidate)
@@ -275,7 +292,7 @@ def main():
     root = tk.Tk()
     root.title(APP_NAME)
     root.configure(bg=BG)
-    root.geometry("760x900")
+    root.geometry("760x960")
     root.minsize(640, 700)
 
     style = ttk.Style()
@@ -349,9 +366,8 @@ def main():
         try:
             picked = tree.selection()
             cand = found.get(int(picked[0])) if picked else None
-            if cand:
-                mouse_look.focus(cand.hwnd)
-                time.sleep(0.4)
+            messages.put(("LOG", "Click INTO the game now (Esc not needed). Starting in 4 s..."))
+            time.sleep(4.0)
             look = state.setdefault("mouse", mouse_look.MouseLook(client.status, cancelled=stop_mouse.is_set))
             look.cancelled = stop_mouse.is_set
             now = client.status()
@@ -371,6 +387,54 @@ def main():
     for label, kw in (("Turn left 45°", dict(delta_yaw=-45.0)), ("Turn right 45°", dict(delta_yaw=45.0)),
                       ("Look level", dict(level=True))):
         ttk.Button(mouse_frame, text=label, command=lambda kw=kw: run_mouse(**kw)).pack(side="left", padx=6, pady=6)
+
+    bridge_frame = ttk.LabelFrame(root, text="EXPERIMENTAL Lunar bridge (own logic, not the original mod) — F9 or Esc stops")
+    bridge_frame.pack(fill="x", padx=16, pady=4)
+    bridge_stop = threading.Event()
+
+    def bridge_job():
+        keys = game_input.Keys()
+        try:
+            picked = tree.selection()
+            cand = found.get(int(picked[0])) if picked else None
+            messages.put(("LOG", "Stand at the edge, hold blocks, face the way to bridge, click INTO the game. Start in 5 s; F9/Esc stops."))
+            for _ in range(50):
+                if bridge_stop.is_set():
+                    return
+                time.sleep(0.1)
+            first = client.frame()
+            if not first or first["screen_open"]:
+                raise RuntimeError("The game is not in focus with the mouse captured")
+            look = mouse_look.MouseLook(client.status, cancelled=bridge_stop.is_set)
+            look.calibrate()
+            heading = lunar_bridge.snap_heading(first["yaw"])
+            messages.put(("LOG", "Heading %d deg, %.4f deg/count. Go." % (heading, abs(look.deg_x))))
+            bridge = lunar_bridge.LunarBridge(client.frame, keys, game_input_mouse, look.deg_x, look.deg_y, heading,
+                                              log=lambda m: messages.put(("LOG", m)))
+            while not bridge_stop.is_set() and bridge.step():
+                if game_input.emergency_key_down():
+                    bridge.stop("F9 pressed")
+                    break
+                if cand and cand.hwnd and game_input.foreground_window() not in (0, cand.hwnd):
+                    bridge.stop("the game window lost focus")
+                    break
+                time.sleep(0.008)
+            if bridge_stop.is_set():
+                bridge.stop("stopped from the EXE")
+        except Exception as exc:
+            messages.put(("LOG", "Bridge failed: " + str(exc)))
+        finally:
+            keys.release_all()
+
+    def game_input_mouse(dx, dy):
+        mouse_look.send_relative(dx, dy)
+
+    def start_bridge():
+        bridge_stop.clear()
+        threading.Thread(target=bridge_job, name="SpeedTellyLunarBridge", daemon=True).start()
+
+    ttk.Button(bridge_frame, text="Start bridge (5 s countdown)", command=start_bridge).pack(side="left", padx=6, pady=6)
+    ttk.Button(bridge_frame, text="Stop", command=bridge_stop.set).pack(side="left", padx=6, pady=6)
 
     controls = tk.Frame(root, bg=BG)
     controls.pack(fill="x", padx=16, pady=10)
@@ -461,6 +525,7 @@ def main():
 
     def panic():
         stop_mouse.set()
+        bridge_stop.set()
         threading.Thread(target=panic_worker, name="SpeedTellyPanic", daemon=True).start()
 
     refresh_button = ttk.Button(controls, text="Refresh", command=lambda: start(False))

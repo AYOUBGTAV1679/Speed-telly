@@ -162,6 +162,9 @@ try:
     ex = c6.extra()
     assert ex and ex["ground"] == "1" and ex["my"] == "0.0000" and (ex["bx"], ex["by"], ex["bz"]) == ("3", "4", "5"), ex
     assert ex["hit"] in ("0", "1") and ex["side"] == "1", ex; ok("scrambled client: ground, motion and crosshair block position")
+    fr = wait(lambda: c6.frame(), "FRAME")
+    assert abs(fr["x"] - 100.6) < .01 and fr["ground"] and (fr["bx"], fr["by"], fr["bz"]) == (3, 4, 5) and not fr["screen_open"], fr
+    ok("scrambled client: one-call FRAME for the bridge")
     w = c6.watch(2)
     assert w and "hit_field=1" in w and "hit_types_seen=[0, 1]" in w and "block_sides_seen=[1]" in w, w
     assert "1:toggles=" in w and "0:toggles=0" in w, w; ok("scrambled client: watch sees onGround toggles and crosshair hits")
