@@ -71,7 +71,7 @@ class LunarBridge:
     def _turn_yaw(self, f, target, table, t):
         """Yaw to hold now on the way to target, shaped like the original mod's turn."""
         if self.turn is None or self.turn[0] != target:
-            self.turn = (target, f["yaw"], wrap(target - f["yaw"]), t)
+            self.turn = (target, f["yaw"], wrap(target - f["yaw"]), t - 0.025)
         _, start, travel, begun = self.turn
         return wrap(start + travel * curve(table, (t - begun) / TURN_SECONDS))
 
