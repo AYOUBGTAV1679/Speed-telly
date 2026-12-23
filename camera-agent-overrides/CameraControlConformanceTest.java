@@ -135,10 +135,17 @@ public final class CameraControlConformanceTest {
         public MockHit rayTraceBlocks(MockVec3 start, MockVec3 end, boolean a, boolean b, boolean c) { return new MockHit(); }
     }
     public static final class MockAimPlayer {
-        public MockHit rayTrace(double reach, float partialTicks) { return new MockHit(); }
+        public double lastRayTraceReach;
+        public MockHit rayTrace(double reach, float partialTicks) { lastRayTraceReach = reach; return new MockHit(); }
         public MockVec3 getPositionEyes(float partialTicks) { return new MockVec3(.5, 1.62, .5); }
     }
-    public static final class MockAimMinecraft { public final MockWorld theWorld = new MockWorld(); }
+    public static final class MockController {
+        public double getBlockReachDistance() { return 3.8; }
+    }
+    public static final class MockAimMinecraft {
+        public final MockWorld theWorld = new MockWorld();
+        public final MockController playerController = new MockController();
+    }
 
     // SRG-shaped stand-ins for Minecraft 1.8.9's obfuscated MovingObjectPosition.
     public enum MockSrgFacing { NORTH }
@@ -178,6 +185,7 @@ public final class CameraControlConformanceTest {
         MockAimMinecraft mc = new MockAimMinecraft();
         MockAimPlayer player = new MockAimPlayer();
         BridgeAimRuntimeAdapter.begin(mc, player, "SPEED");
+        assertNear("Minecraft controller block reach", (float)player.lastRayTraceReach, 3.8f, .001);
         java.lang.reflect.Field launch = BridgeAimRuntimeAdapter.class.getDeclaredField("launchFace");
         launch.setAccessible(true);
         Object captured = launch.get(null);
