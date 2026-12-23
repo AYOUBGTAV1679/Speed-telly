@@ -119,7 +119,7 @@ jobs:
           $release = "$env:SOURCE_ROOT/release"
           Copy-Item "$env:SOURCE_ROOT/LICENSE-GPL-3.0.txt" (Join-Path $release 'LICENSE-GPL-3.0.txt') -Force
           Copy-Item "$env:SOURCE_ROOT/SpeedTelly-Original-NOTICE.txt" (Join-Path $release 'SpeedTelly-Original-NOTICE.txt') -Force
-          Copy-Item "$env:SOURCE_ROOT/SpeedTelly-Camera-Core-NOTICE.txt" (Join-Path $release 'SpeedTelly-Camera-Core-NOTICE.txt') -Force
+          Copy-Item "$env:GITHUB_WORKSPACE/camera-agent-overrides/NOTICE-SPEED-TELLY-CAMERA-CORE.txt" (Join-Path $release 'SpeedTelly-Camera-Core-NOTICE.txt') -Force
 
           $readme = Join-Path $release 'README-AR.txt'
           $readmeText = [IO.File]::ReadAllText($readme)
