@@ -182,8 +182,8 @@ if (!$py.Contains('self.camera.begin_segment(')) {
 $py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), "FLAT" if kind == "flat" else "SPEED", clicks)')
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            self.camera.frame(total_samples, "FLAT" if kind == "flat" else "SPEED", clicks)')
-if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)))')) {
-    throw 'Python Engine.segment was not connected to the Java camera path.'
+if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), "FLAT" if kind == "flat" else "SPEED", clicks)')) {
+    throw 'Python Engine.segment was not connected to the Java camera path and per-placement aim index.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
 
