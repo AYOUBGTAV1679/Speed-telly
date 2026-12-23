@@ -82,14 +82,10 @@ jobs:
         run: |
           & "$env:GITHUB_WORKSPACE/camera-agent-overrides/apply-camera-port.ps1" -SourceRoot $env:SOURCE_ROOT
 
-      - name: Apply original camera path and timing integration
+      - name: Connect complete camera path logic to Agent
         shell: pwsh
         run: |
-          Push-Location $env:SOURCE_ROOT
-          $patch = "$env:GITHUB_WORKSPACE/camera-agent-overrides/CameraPathAgent.patch"
-          git apply --check $patch
-          git apply $patch
-          Pop-Location
+          & "$env:GITHUB_WORKSPACE/camera-agent-overrides/apply-path-agent-integration.ps1" -SourceRoot $env:SOURCE_ROOT
 
       - name: Python syntax and camera-port tests
         shell: pwsh
