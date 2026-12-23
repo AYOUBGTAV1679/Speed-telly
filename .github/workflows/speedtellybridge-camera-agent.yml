@@ -6,6 +6,7 @@ on:
       - feature/bridge-camera-agent-build
     paths:
       - 'camera-agent-source-parts/**'
+      - 'camera-agent-overrides/**'
       - '.github/workflows/speedtellybridge-camera-agent.yml'
   workflow_dispatch:
 
@@ -81,6 +82,15 @@ jobs:
         run: |
           & "$env:GITHUB_WORKSPACE/camera-agent-overrides/apply-camera-port.ps1" -SourceRoot $env:SOURCE_ROOT
 
+      - name: Apply original camera path and timing integration
+        shell: pwsh
+        run: |
+          Push-Location $env:SOURCE_ROOT
+          $patch = "$env:GITHUB_WORKSPACE/camera-agent-overrides/CameraPathAgent.patch"
+          git apply --check $patch
+          git apply $patch
+          Pop-Location
+
       - name: Python syntax and camera-port tests
         shell: pwsh
         run: |
@@ -113,6 +123,7 @@ jobs:
           $release = "$env:SOURCE_ROOT/release"
           Copy-Item "$env:SOURCE_ROOT/LICENSE-GPL-3.0.txt" (Join-Path $release 'LICENSE-GPL-3.0.txt') -Force
           Copy-Item "$env:SOURCE_ROOT/SpeedTelly-Original-NOTICE.txt" (Join-Path $release 'SpeedTelly-Original-NOTICE.txt') -Force
+          Copy-Item "$env:SOURCE_ROOT/SpeedTelly-Camera-Core-NOTICE.txt" (Join-Path $release 'SpeedTelly-Camera-Core-NOTICE.txt') -Force
 
           $readme = Join-Path $release 'README-AR.txt'
           $readmeText = [IO.File]::ReadAllText($readme)
@@ -124,7 +135,7 @@ jobs:
           $readmeText = $readmeText.Substring(0, $start) + $replacement + $readmeText.Substring($end)
           [IO.File]::WriteAllText($readme, $readmeText, [Text.UTF8Encoding]::new($false))
 
-          foreach ($file in @('SpeedTellyBridge.exe','SpeedTellyCameraAgent.jar','AttachHelper.jar','README-AR.txt','LICENSE-GPL-3.0.txt','SpeedTelly-Original-NOTICE.txt')) {
+          foreach ($file in @('SpeedTellyBridge.exe','SpeedTellyCameraAgent.jar','AttachHelper.jar','README-AR.txt','LICENSE-GPL-3.0.txt','SpeedTelly-Original-NOTICE.txt','SpeedTelly-Camera-Core-NOTICE.txt')) {
             $filePath = Join-Path $release $file
             if (!(Test-Path $filePath)) { throw "Missing build output: $filePath" }
             if ((Get-Item $filePath).Length -le 0) { throw "Empty build output: $filePath" }
@@ -140,7 +151,8 @@ jobs:
             "$env:SOURCE_ROOT/release/AttachHelper.jar",
             "$env:SOURCE_ROOT/release/README-AR.txt",
             "$env:SOURCE_ROOT/release/LICENSE-GPL-3.0.txt",
-            "$env:SOURCE_ROOT/release/SpeedTelly-Original-NOTICE.txt"
+            "$env:SOURCE_ROOT/release/SpeedTelly-Original-NOTICE.txt",
+            "$env:SOURCE_ROOT/release/SpeedTelly-Camera-Core-NOTICE.txt"
           ) -DestinationPath 'SpeedTellyBridge-CameraAgent-Windows.zip' -CompressionLevel Optimal -Force
 
       - name: Upload Windows build artifact
