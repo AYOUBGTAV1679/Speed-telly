@@ -34,7 +34,7 @@ public final class BridgeAimRuntimeAdapter {
         activePattern = parsePattern(patternName);
         if (minecraft == null || player == null) return;
         try {
-            BridgeAimPlanner.Face face = faceFromHit(playerRayTrace(player, DEFAULT_REACH));
+            BridgeAimPlanner.Face face = faceFromHit(playerRayTrace(player, interactionRange(minecraft, player)));
             if (horizontal(face)) launchFace = face;
         } catch (Throwable ignored) {
             // The first FRAME may retry capture if the mapping surface is unavailable here.
@@ -57,7 +57,8 @@ public final class BridgeAimRuntimeAdapter {
         try {
             final Object world = readField(minecraft, new String[]{"theWorld", "field_71441_e"});
             if (world == null) return currentPitch;
-            Object currentHit = playerRayTrace(player, DEFAULT_REACH);
+            double reach = interactionRange(minecraft, player);
+            Object currentHit = playerRayTrace(player, reach);
             BridgeAimPlanner.Face hitFace = faceFromHit(currentHit);
             if (launchFace == null && hitFace != null && horizontal(hitFace)) launchFace = hitFace;
             if (launchFace == null) return currentPitch;
@@ -79,7 +80,7 @@ public final class BridgeAimRuntimeAdapter {
             final BridgeAimPlanner.Vec3 outward = new BridgeAimPlanner.Vec3(launchFace.sx, 0, launchFace.sz);
             final BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(-Math.sin(radians), 0, Math.cos(radians));
             float candidate = BridgeAimPlanner.pitch(eye, target, outward, heading, .5,
-                    currentPitch, interactionRange(player), new BridgeAimPlanner.Raycaster() {
+                    currentPitch, reach, new BridgeAimPlanner.Raycaster() {
                 @Override public BridgeAimPlanner.Face raycast(BridgeAimPlanner.Vec3 start,
                                                                 BridgeAimPlanner.Vec3 end) {
                     try {
@@ -106,7 +107,14 @@ public final class BridgeAimRuntimeAdapter {
         return f != null && Math.abs(f.sx) + Math.abs(f.sz) == 1 && f.sy == 0;
     }
 
-    private static double interactionRange(Object player) {
+    private static double interactionRange(Object minecraft, Object player) {
+        // In 1.8.9 the interaction reach belongs to PlayerControllerMP, not EntityPlayerSP.
+        try {
+            Object controller = readField(minecraft, new String[]{"playerController", "field_71442_b"});
+            Object value = invokeNoArgs(controller, new String[]{"getBlockReachDistance", "func_78757_d"});
+            if (value instanceof Number) return Math.max(1.0, ((Number)value).doubleValue());
+        } catch (Throwable ignored) { }
+        // Keep compatibility with client wrappers that expose the value on the player.
         try {
             Object value = invokeNoArgs(player, new String[]{"getBlockReachDistance"});
             if (value instanceof Number) return Math.max(1.0, ((Number)value).doubleValue());
