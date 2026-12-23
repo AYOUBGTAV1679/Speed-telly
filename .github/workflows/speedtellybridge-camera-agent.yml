@@ -106,10 +106,28 @@ jobs:
         shell: pwsh
         run: |
           $release = "$env:SOURCE_ROOT/release"
-          foreach ($file in @('SpeedTellyBridge.exe','SpeedTellyCameraAgent.jar','AttachHelper.jar','README-AR.txt')) {
-            $path = Join-Path $release $file
-            if (!(Test-Path $path)) { throw "Missing build output: $path" }
-            if ((Get-Item $path).Length -le 0) { throw "Empty build output: $path" }
+          Copy-Item "$env:SOURCE_ROOT/LICENSE-GPL-3.0.txt" (Join-Path $release 'LICENSE-GPL-3.0.txt') -Force
+          Copy-Item "$env:SOURCE_ROOT/SpeedTelly-Original-NOTICE.txt" (Join-Path $release 'SpeedTelly-Original-NOTICE.txt') -Force
+
+          $readme = Join-Path $release 'README-AR.txt'
+          $readmeText = [IO.File]::ReadAllText($readme)
+          $start = $readmeText.IndexOf('ملاحظة حول EXE')
+          $end = $readmeText.IndexOf('التراخيص', $start)
+          if ($start -lt 0 -or $end -lt 0) { throw 'Could not locate stale EXE note in README.' }
+          $replacement = @'
+ملاحظة حول EXE
+--------------
+تم بناء SpeedTellyBridge.exe بنجاح على Windows 64-bit بواسطة GitHub Actions.
+الـEXE يتضمن Java Camera Agent وAttach Helper، وتوجد نسخ منفصلة منهما داخل هذه الحزمة.
+
+'@
+          $readmeText = $readmeText.Substring(0, $start) + $replacement + $readmeText.Substring($end)
+          [IO.File]::WriteAllText($readme, $readmeText, [Text.UTF8Encoding]::new($false))
+
+          foreach ($file in @('SpeedTellyBridge.exe','SpeedTellyCameraAgent.jar','AttachHelper.jar','README-AR.txt','LICENSE-GPL-3.0.txt','SpeedTelly-Original-NOTICE.txt')) {
+            $filePath = Join-Path $release $file
+            if (!(Test-Path $filePath)) { throw "Missing build output: $filePath" }
+            if ((Get-Item $filePath).Length -le 0) { throw "Empty build output: $filePath" }
           }
           Get-ChildItem $release | Select-Object Name,Length
 
@@ -120,7 +138,9 @@ jobs:
             "$env:SOURCE_ROOT/release/SpeedTellyBridge.exe",
             "$env:SOURCE_ROOT/release/SpeedTellyCameraAgent.jar",
             "$env:SOURCE_ROOT/release/AttachHelper.jar",
-            "$env:SOURCE_ROOT/release/README-AR.txt"
+            "$env:SOURCE_ROOT/release/README-AR.txt",
+            "$env:SOURCE_ROOT/release/LICENSE-GPL-3.0.txt",
+            "$env:SOURCE_ROOT/release/SpeedTelly-Original-NOTICE.txt"
           ) -DestinationPath 'SpeedTellyBridge-CameraAgent-Windows.zip' -CompressionLevel Optimal -Force
 
       - name: Upload Windows build artifact
