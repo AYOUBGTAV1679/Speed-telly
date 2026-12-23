@@ -27,6 +27,7 @@ public final class CameraControlConformanceTest {
         testFlatLineAndSpeedPitchModes();
         testBridgeAimCandidateRay();
         testBridgeAimRuntimeAdapter();
+        testBridgeAimSrgHitMapping();
         testBridgeAimFacePatternsAndPhysics();
         System.out.println("CameraControlConformanceTest: PASS");
     }
@@ -137,6 +138,33 @@ public final class CameraControlConformanceTest {
         public MockVec3 getPositionEyes(float partialTicks) { return new MockVec3(.5, 1.62, .5); }
     }
     public static final class MockAimMinecraft { public final MockWorld theWorld = new MockWorld(); }
+
+    // SRG-shaped stand-ins for Minecraft 1.8.9's obfuscated MovingObjectPosition.
+    public enum MockSrgFacing { NORTH }
+    public static final class MockSrgPos {
+        public int func_177958_n() { return 2; }
+        public int func_177956_o() { return 3; }
+        public int func_177952_p() { return 4; }
+    }
+    public static final class MockSrgHit {
+        public final MockSrgPos field_178783_e = new MockSrgPos();
+        public final MockSrgFacing field_178784_b = MockSrgFacing.NORTH;
+    }
+
+    private static void testBridgeAimSrgHitMapping() throws Exception {
+        Method faceFromHit = BridgeAimRuntimeAdapter.class.getDeclaredMethod("faceFromHit", Object.class);
+        faceFromHit.setAccessible(true);
+        Object value = faceFromHit.invoke(null, new MockSrgHit());
+        if (!(value instanceof BridgeAimPlanner.Face))
+            throw new AssertionError("BridgeAim must decode obfuscated 1.8.9 block hit fields.");
+        BridgeAimPlanner.Face face = (BridgeAimPlanner.Face)value;
+        assertNear("SRG hit x", face.x, 2, .001);
+        assertNear("SRG hit y", face.y, 3, .001);
+        assertNear("SRG hit z", face.z, 4, .001);
+        assertNear("SRG hit sideX", face.sx, 0, .001);
+        assertNear("SRG hit sideY", face.sy, 0, .001);
+        assertNear("SRG hit sideZ", face.sz, -1, .001);
+    }
 
     private static void testBridgeAimRuntimeAdapter() {
         float adjusted = BridgeAimRuntimeAdapter.adjustPitch(new MockAimMinecraft(), new MockAimPlayer(), 0.0f, 12.0f, "SPEED", 0, 2);
