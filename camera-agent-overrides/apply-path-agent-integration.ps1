@@ -3,6 +3,9 @@ $ErrorActionPreference = 'Stop'
 $nl = [string][char]10
 
 $agentPath = Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/ReplayAgent.java'
+$cameraPlanSource = Join-Path $PSScriptRoot 'CameraPathPlan.java'
+if (!(Test-Path $cameraPlanSource)) { throw "Missing camera path planner: $cameraPlanSource" }
+Copy-Item $cameraPlanSource (Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/CameraPathPlan.java') -Force
 $agent = [IO.File]::ReadAllText($agentPath) -replace "\r\n", $nl
 $field = '    private static volatile boolean mouseInstallFailed;'
 if (!$agent.Contains('private static volatile CameraPathPlan cameraPath;')) {
