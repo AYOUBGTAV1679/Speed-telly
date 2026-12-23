@@ -40,7 +40,7 @@ public final class BridgeAimRuntimeAdapter {
             BridgeAimPlanner.Face face = faceFromHit(playerRayTrace(player, interactionRange(minecraft, player)));
             if (horizontal(face)) launchFace = face;
         } catch (Throwable ignored) {
-            // The first FRAME may retry capture if the mapping surface is unavailable here.
+            // Keep the capture locked; a later FRAME must not bind a face after yaw moved.
         }
     }
 
@@ -58,9 +58,8 @@ public final class BridgeAimRuntimeAdapter {
                 || !finite(movementYaw)) return currentPitch;
         final BridgeAimPlanner.Pattern pattern = parsePattern(patternName);
         if (pattern != activePattern) {
-            // The launch face is fixed at SEGMENT begin. Placement indices may wrap
-            // to zero without changing the original takeoff face.
-            launchFace = null;
+            // The original mod keeps one BridgeAim for the full takeoff/placement
+            // sequence. Changing the face pattern must not replace that anchor.
             activePattern = pattern;
             previousIndex = -1;
         }
