@@ -175,8 +175,9 @@ public final class BridgeAimRuntimeAdapter {
         if (hit == null) return null;
         try {
             Object blockPos = invokeNoArgs(hit, new String[]{"getBlockPos", "func_178782_a"});
-            if (blockPos == null) blockPos = readField(hit, new String[]{"blockPos"});
-            Object side = readField(hit, new String[]{"sideHit", "field_178784_ba"});
+            if (blockPos == null) blockPos = readField(hit, new String[]{"blockPos", "field_178783_e"});
+            // MovingObjectPosition.sideHit is field_178784_b in the 1.8.9 SRG namespace.
+            Object side = readField(hit, new String[]{"sideHit", "field_178784_b"});
             if (side == null) side = invokeNoArgs(hit, new String[]{"getSideHit"});
             if (blockPos == null || side == null) return null;
             int x=(int)component(blockPos,new String[]{"getX","func_177958_n","x"});
@@ -189,9 +190,27 @@ public final class BridgeAimRuntimeAdapter {
     }
 
     private static int sideOffset(Object side,String axis) throws Exception {
-        Object value=invokeNoArgs(side,new String[]{"getFrontOffset"+axis});
+        // EnumFacing is an enum in 1.8.9; its constant names survive obfuscation.
+        // This avoids relying on version-specific offset field names in SRG/obf runtimes.
+        if (side instanceof Enum<?>) {
+            String name = ((Enum<?>) side).name();
+            if ("EAST".equals(name)) return "X".equals(axis) ? 1 : 0;
+            if ("WEST".equals(name)) return "X".equals(axis) ? -1 : 0;
+            if ("UP".equals(name)) return "Y".equals(axis) ? 1 : 0;
+            if ("DOWN".equals(name)) return "Y".equals(axis) ? -1 : 0;
+            if ("SOUTH".equals(name)) return "Z".equals(axis) ? 1 : 0;
+            if ("NORTH".equals(name)) return "Z".equals(axis) ? -1 : 0;
+        }
+        String[] methodNames;
+        if ("X".equals(axis)) methodNames = new String[]{"getFrontOffsetX","func_82601_c"};
+        else if ("Y".equals(axis)) methodNames = new String[]{"getFrontOffsetY"};
+        else methodNames = new String[]{"getFrontOffsetZ","func_82599_e"};
+        Object value=invokeNoArgs(side,methodNames);
         if(value instanceof Number)return ((Number)value).intValue();
-        value=readField(side,new String[]{"offset"+axis,"field_176754_o","field_176757_j"});
+        String[] fields = "X".equals(axis) ? new String[]{"offsetX","field_82614_i"}
+                : "Y".equals(axis) ? new String[]{"offsetY","field_82611_j"}
+                : new String[]{"offsetZ","field_82612_k"};
+        value=readField(side,fields);
         return value instanceof Number?((Number)value).intValue():0;
     }
 
