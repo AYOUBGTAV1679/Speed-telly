@@ -64,7 +64,7 @@ $commands = @'
             final float[] pose = plan.poseAt(sample);
             final float yaw = pose[0];
             final float pitch = pose[1];
-            final String aimPattern = p.length == 4 ? p[2] : "DIRECT";
+            final String aimPattern = p.length >= 4 ? p[2] : "DIRECT";
             final int aimIndex = p.length >= 4 ? Math.max(0, Integer.parseInt(p[3])) : 0;
             final int aimLeadTicks = p.length == 5 ? Math.max(0, Math.min(4, Integer.parseInt(p[4]))) : 0;
             final Object mc = requireMinecraft();
