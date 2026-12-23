@@ -181,7 +181,7 @@ $newMotion = @'
                                   rhythm=rng.uniform(-.025, .025), time_bias=0.0,
                                   pitch_bow=0.0, flat_mode=(kind == "flat"),
                                   flat_bend=rng.uniform(2.0, 5.0),
-                                  speed_pitch_mode=False, pitch_bias=0.0)
+                                  speed_pitch_mode=(kind != "flat"), pitch_bias=0.0)
         jump_off = t0 + rng.uniform(.055, .085)
         if jump: self.press("jump", True)
 '@
