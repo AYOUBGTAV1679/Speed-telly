@@ -75,11 +75,15 @@ Copy-Item (Join-Path $PSScriptRoot 'CameraControlConformanceTest.java') (Join-Pa
 
 $buildPath = Join-Path $SourceRoot 'Build-Agent.bat'
 $build = Normalize-LF([IO.File]::ReadAllText($buildPath))
-$needle = 'javac --release 8 -d build\attach attach-src\dev\ayoub\attach\AttachHelper.java || exit /b 1
-$agentCompile = 'javac --release 8 -d build\agent agent-src\dev\ayoub\replay\ReplayAgent.java || exit /b 1'
-$agentCompileAll = 'del /q build\agent-sources.txt 2>nul' + "`n" + 'for /r agent-src %%F in (*.java) do echo "%%F" >> build\agent-sources.txt' + "`n" + 'javac --release 8 -d build\agent @build\agent-sources.txt || exit /b 1'
-if ($build.Contains($agentCompile)) { $build = $build.Replace($agentCompile, $agentCompileAll) }
-if (!$build.Contains('build\agent-sources.txt')) { throw 'Build-Agent does not compile the full camera agent source tree.' }'
+$oldAgentCompile = 'javac --release 8 -d build\agent agent-src\dev\ayoub\replay\ReplayAgent.java || exit /b 1'
+$allAgentCompile = @'
+del /q build\agent-sources.txt 2>nul
+for /r agent-src %%F in (*.java) do echo "%%F" >> build\agent-sources.txt
+javac --release 8 -d build\agent @build\agent-sources.txt || exit /b 1
+'@
+if ($build.Contains($oldAgentCompile)) { $build = $build.Replace($oldAgentCompile, $allAgentCompile.TrimEnd()) }
+if (!$build.Contains('build\agent-sources.txt')) { throw 'Build-Agent does not compile the full camera agent source tree.' }
+$needle = 'javac --release 8 -d build\attach attach-src\dev\ayoub\attach\AttachHelper.java || exit /b 1'
 $insertion = $needle + "`nmkdir build\test`n" + 'javac --release 8 -cp build\agent -d build\test tests\java\CameraControlConformanceTest.java || exit /b 1' + "`n" + 'java -cp "build\agent;build\test" CameraControlConformanceTest || exit /b 1'
 if (!$build.Contains($needle)) { throw 'Could not locate the AttachHelper compilation line in Build-Agent.bat.' }
 $build = $build.Replace($needle, $insertion)
