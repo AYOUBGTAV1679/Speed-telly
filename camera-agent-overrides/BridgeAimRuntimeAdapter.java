@@ -76,9 +76,13 @@ public final class BridgeAimRuntimeAdapter {
             }
             if (launchFace == null) return currentPitch;
 
+            // SprintBridge.aimNextBlock() uses contact order 0,1,2,4,3
+            // for its default capLast=false five-block speed finish.
+            final int faceIndex = pattern == BridgeAimPlanner.Pattern.SPEED
+                    ? speedPlacementFaceIndex(index) : Math.max(0, index);
             final BridgeAimPlanner.Face target = pattern == BridgeAimPlanner.Pattern.DIRECT
                     ? (hitFace == null ? launchFace : hitFace)
-                    : BridgeAimPlanner.faceFor(launchFace, pattern, Math.max(0,index), 1);
+                    : BridgeAimPlanner.faceFor(launchFace, pattern, faceIndex, 1);
             if (target == null) return currentPitch;
 
             Object eyeObject = playerEye(player);
@@ -110,6 +114,18 @@ public final class BridgeAimRuntimeAdapter {
         } catch (Throwable ignored) {
             // Fail-safe for client mappings without the expected 1.8.9 reflection surface.
             return currentPitch;
+        }
+    }
+
+    /** Mirrors SprintBridge.aimNextBlock()'s default capLast=false contact order. */
+    static int speedPlacementFaceIndex(int placementIndex) {
+        switch (placementIndex) {
+            case 0: return 0;
+            case 1: return 1;
+            case 2: return 2;
+            case 3: return 4;
+            case 4: return 3;
+            default: return -1;
         }
     }
 
