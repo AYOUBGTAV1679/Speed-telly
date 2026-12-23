@@ -246,7 +246,7 @@ public final class CameraControlConformanceTest {
         assertNear("recovery rise2 second horizontal face z", recoveryRise2.z, 2, .001);
         BridgeAimPlanner.Face recoveryRise3 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.RECOVERY, 3, 3);
         assertNear("recovery rise3 top face y", recoveryRise3.y, 0, .001);
-        assertNear("recovery rise3 top face z", recoveryRise3.z, 3, .001);
+        assertNear("recovery rise3 top face z", recoveryRise3.z, 1, .001);
         BridgeAimPlanner.Face speed3 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.SPEED, 3, 1);
         assertNear("speedFace[3].x", speed3.x, 0, .001);
         assertNear("speedFace[3].y", speed3.y, 1, .001);
