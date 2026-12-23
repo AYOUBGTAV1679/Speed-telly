@@ -52,17 +52,20 @@ $commands = @'
             cameraPath = new CameraPathPlan(total, backStart, backEnd, forwardStart, forwardEnd,
                     baseYaw, turn, startPitch, middlePitch, endPitch, mix, centered, rhythm,
                     timeBias, pitchBow, flatMode, flatBend, speedPitchMode, pitchBias);
+            BridgeAimRuntimeAdapter.reset();
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
             return "SEGMENT_READY";
         }
-        if (p.length == 2 && "FRAME".equalsIgnoreCase(p[0])) {
+        if ((p.length == 2 || p.length == 4) && "FRAME".equalsIgnoreCase(p[0])) {
             final CameraPathPlan plan = cameraPath;
             if (plan == null) return "ERR no-segment";
             final long sample = Long.parseLong(p[1]);
             final float[] pose = plan.poseAt(sample);
             final float yaw = pose[0];
             final float pitch = pose[1];
+            final String aimPattern = p.length == 4 ? p[2] : "DIRECT";
+            final int aimIndex = p.length == 4 ? Math.max(0, Integer.parseInt(p[3])) : 0;
             final Object mc = requireMinecraft();
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
@@ -79,7 +82,7 @@ $commands = @'
                             lastError = "Camera will work, but mouse suppression failed: " + safe(mouseError.getMessage());
                         }
                         applyLook(mc, yaw, pitch);
-                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch);
+                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex);
                         if (finite(aimedPitch) && Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
                         if (!mouseInstallFailed) lastError = "";
                     } catch (Throwable error) {
@@ -96,6 +99,7 @@ $commands = @'
         }
         if (p.length == 1 && "CLEAR_PATH".equalsIgnoreCase(p[0])) {
             cameraPath = null;
+            BridgeAimRuntimeAdapter.reset();
             return "OK";
         }
 '@
@@ -131,8 +135,11 @@ $newMethods = @'
         if response != "SEGMENT_READY":
             raise RuntimeError("Camera Agent segment setup: " + response)
 
-    def frame(self, sample):
-        response = self.command("FRAME %d" % max(0, int(sample)))
+    def frame(self, sample, aim_mode="DIRECT", aim_index=0):
+        mode = str(aim_mode).upper()
+        if mode not in ("DIRECT", "FLAT", "FLAT_SPEED", "SPEED", "RECOVERY"):
+            mode = "DIRECT"
+        response = self.command("FRAME %d %s %d" % (max(0, int(sample)), mode, max(0, int(aim_index))))
         parts = response.split()
         if len(parts) >= 4 and parts[0] == "POSE":
             yaw, pitch = float(parts[1]), float(parts[2])
@@ -172,9 +179,9 @@ if (!$py.Contains('self.camera.begin_segment(')) {
     $endMotion = $jumpAt + $jumpMarker.Length
     $py = $py.Substring(0, $startMotion) + $newMotion.TrimEnd() + $py.Substring($endMotion)
 }
-$py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)))')
+$py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), "FLAT" if kind == "flat" else "SPEED", clicks)')
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
-$py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            self.camera.frame(total_samples)')
+$py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            self.camera.frame(total_samples, "FLAT" if kind == "flat" else "SPEED", clicks)')
 if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)))')) {
     throw 'Python Engine.segment was not connected to the Java camera path.'
 }
