@@ -4,55 +4,89 @@ import dev.ayoub.replay.motion.BridgeAimPlanner;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 
 /**
- * Best-effort runtime adapter for Speed Telly's BridgeAim face/pitch solver.
- * It starts from the current vanilla player ray-hit and uses World.rayTraceBlocks
- * to validate the candidate face at each candidate pitch. Reflection keeps the
- * Agent independent of a compile-time Forge/Minecraft dependency.
+ * Reflection adapter for the Minecraft 1.8.9 parts of BridgeAim.
+ * It captures the launch side once, derives later target faces using the original
+ * BridgeAim face sequences, and validates the pitch window with World.rayTraceBlocks.
  */
 public final class BridgeAimRuntimeAdapter {
     private static final double DEFAULT_REACH = 4.5;
+    private static BridgeAimPlanner.Face launchFace;
+    private static BridgeAimPlanner.Pattern activePattern = BridgeAimPlanner.Pattern.DIRECT;
+    private static int previousIndex = -1;
+
     private BridgeAimRuntimeAdapter() { }
 
-    public static float adjustPitch(final Object minecraft, final Object player,
-                                    final float yaw, final float currentPitch) {
-        if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)) return currentPitch;
-        try {
-            Object world = readField(minecraft, new String[]{"theWorld", "field_71441_e"});
-            if (world == null) return currentPitch;
+    public static synchronized void reset() {
+        launchFace = null;
+        activePattern = BridgeAimPlanner.Pattern.DIRECT;
+        previousIndex = -1;
+    }
 
-            // Entity#rayTrace uses the same vanilla crosshair ray that block placement sees.
+    public static synchronized float adjustPitch(final Object minecraft, final Object player,
+                                                  final float yaw, final float currentPitch,
+                                                  String patternName, int index) {
+        if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)) return currentPitch;
+        final BridgeAimPlanner.Pattern pattern = parsePattern(patternName);
+        if (pattern != activePattern || (index == 0 && previousIndex > 0)) {
+            launchFace = null;
+            activePattern = pattern;
+        }
+        previousIndex = Math.max(0, index);
+        try {
+            final Object world = readField(minecraft, new String[]{"theWorld", "field_71441_e"});
+            if (world == null) return currentPitch;
             Object currentHit = playerRayTrace(player, DEFAULT_REACH);
-            BridgeAimPlanner.Face target = faceFromHit(currentHit);
+            BridgeAimPlanner.Face hitFace = faceFromHit(currentHit);
+            if (launchFace == null && hitFace != null && horizontal(hitFace)) launchFace = hitFace;
+            if (launchFace == null) return currentPitch;
+
+            final BridgeAimPlanner.Face target = pattern == BridgeAimPlanner.Pattern.DIRECT
+                    ? (hitFace == null ? launchFace : hitFace)
+                    : BridgeAimPlanner.faceFor(launchFace, pattern, Math.max(0,index), 1);
             if (target == null) return currentPitch;
 
             Object eyeObject = playerEye(player);
             if (eyeObject == null) return currentPitch;
-            final BridgeAimPlanner.Vec3 eye = new BridgeAimPlanner.Vec3(
-                    component(eyeObject, new String[]{"xCoord", "x", "field_72450_a"}),
-                    component(eyeObject, new String[]{"yCoord", "y", "field_72448_b"}),
-                    component(eyeObject, new String[]{"zCoord", "z", "field_72449_c"}));
+            final BridgeAimPlanner.Vec3 eye = vector(eyeObject);
+            final BridgeAimPlanner.Vec3 outward = new BridgeAimPlanner.Vec3(launchFace.sx, 0, launchFace.sz);
             double radians = Math.toRadians(yaw);
-            BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(-Math.sin(radians), 0.0, Math.cos(radians));
-            return BridgeAimPlanner.pitch(eye, target, heading, 0.5, currentPitch,
-                    DEFAULT_REACH, new BridgeAimPlanner.Raycaster() {
-                        @Override public BridgeAimPlanner.Face raycast(BridgeAimPlanner.Vec3 start,
-                                                                        BridgeAimPlanner.Vec3 end) {
-                            try {
-                                Object hit = worldRayTrace(world, start, end);
-                                return faceFromHit(hit);
-                            } catch (Throwable ignored) {
-                                return null;
-                            }
-                        }
-                    });
+            final BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(-Math.sin(radians), 0, Math.cos(radians));
+            float candidate = BridgeAimPlanner.pitch(eye, target, outward, heading, .5,
+                    currentPitch, interactionRange(player), new BridgeAimPlanner.Raycaster() {
+                @Override public BridgeAimPlanner.Face raycast(BridgeAimPlanner.Vec3 start,
+                                                                BridgeAimPlanner.Vec3 end) {
+                    try {
+                        return faceFromHit(worldRayTrace(world, start, end));
+                    } catch (Throwable ignored) {
+                        return null;
+                    }
+                }
+            });
+            return finite(candidate) ? candidate : currentPitch;
         } catch (Throwable ignored) {
-            // If this client mapping/version does not expose the expected ray APIs,
-            // keep the planned curve untouched rather than breaking camera playback.
+            // Fail-safe for client mappings without the expected 1.8.9 reflection surface.
             return currentPitch;
         }
+    }
+
+    private static BridgeAimPlanner.Pattern parsePattern(String name) {
+        if (name == null) return BridgeAimPlanner.Pattern.DIRECT;
+        try { return BridgeAimPlanner.Pattern.valueOf(name.toUpperCase(java.util.Locale.ROOT)); }
+        catch (IllegalArgumentException ignored) { return BridgeAimPlanner.Pattern.DIRECT; }
+    }
+
+    private static boolean horizontal(BridgeAimPlanner.Face f) {
+        return f != null && Math.abs(f.sx) + Math.abs(f.sz) == 1 && f.sy == 0;
+    }
+
+    private static double interactionRange(Object player) {
+        try {
+            Object value = invokeNoArgs(player, new String[]{"getBlockReachDistance"});
+            if (value instanceof Number) return Math.max(1.0, ((Number)value).doubleValue());
+        } catch (Throwable ignored) { }
+        return DEFAULT_REACH;
     }
 
     private static Object playerRayTrace(Object player, double reach) throws Exception {
@@ -72,18 +106,15 @@ public final class BridgeAimRuntimeAdapter {
     }
 
     private static Object playerEye(Object player) throws Exception {
-        for (Class<?> c = player.getClass(); c != null; c = c.getSuperclass()) {
-            for (Method m : c.getDeclaredMethods()) {
-                Class<?>[] p = m.getParameterTypes();
-                if (p.length != 1 || !(p[0] == float.class || p[0] == Float.class)
-                        || m.getReturnType() == void.class || m.getReturnType().isPrimitive()) continue;
-                String name = m.getName().toLowerCase();
-                if (!(name.contains("positioneyes") || name.contains("174824") || name.equals("e"))) continue;
-                m.setAccessible(true);
+        String[] names = {"getPositionEyes", "func_174824_e", "func_174824_e"};
+        for (String name : names) {
+            for (Class<?> c = player.getClass(); c != null; c = c.getSuperclass()) {
                 try {
-                    Object value = m.invoke(player, 1.0f);
-                    if (value != null && hasVectorCoordinates(value.getClass())) return value;
-                } catch (Throwable ignored) { }
+                    Method m = c.getDeclaredMethod(name, float.class);
+                    m.setAccessible(true);
+                    Object result = m.invoke(player, 1.0f);
+                    if (result != null && hasVectorCoordinates(result.getClass())) return result;
+                } catch (NoSuchMethodException ignored) { }
             }
         }
         return null;
@@ -98,8 +129,8 @@ public final class BridgeAimRuntimeAdapter {
                         || !(p[2] == boolean.class || p[2] == Boolean.class)
                         || !(p[3] == boolean.class || p[3] == Boolean.class)
                         || !(p[4] == boolean.class || p[4] == Boolean.class)) continue;
-                String name = m.getName().toLowerCase();
-                if (!(name.contains("raytraceblocks") || name.contains("72933a") || name.equals("a"))) continue;
+                String n = m.getName().toLowerCase(java.util.Locale.ROOT);
+                if (!(n.contains("raytraceblocks") || n.equals("func_147447_a") || n.equals("a"))) continue;
                 try {
                     Object from = makeVector(p[0], start);
                     Object to = makeVector(p[1], end);
@@ -120,7 +151,7 @@ public final class BridgeAimRuntimeAdapter {
                 return ctor.newInstance(v.x, v.y, v.z);
             }
         }
-        throw new NoSuchMethodException("Minecraft Vec3(double,double,double)");
+        throw new NoSuchMethodException("Vec3(double,double,double)");
     }
 
     private static BridgeAimPlanner.Face faceFromHit(Object hit) {
@@ -128,84 +159,63 @@ public final class BridgeAimRuntimeAdapter {
         try {
             Object blockPos = readField(hit, new String[]{"blockPos", "field_178784_b"});
             if (blockPos == null) blockPos = invokeNoArgs(hit, new String[]{"getBlockPos", "func_178782_a"});
-            Object side = readField(hit, new String[]{"sideHit", "field_178784_ba", "field_178784_b"});
+            Object side = readField(hit, new String[]{"sideHit", "field_178784_ba"});
             if (side == null) side = invokeNoArgs(hit, new String[]{"getSideHit"});
             if (blockPos == null || side == null) return null;
-            int x = (int)component(blockPos, new String[]{"getX", "func_177958_n", "x"});
-            int y = (int)component(blockPos, new String[]{"getY", "func_177956_o", "y"});
-            int z = (int)component(blockPos, new String[]{"getZ", "func_177952_p", "z"});
-            int sx = sideOffset(side, "X");
-            int sy = sideOffset(side, "Y");
-            int sz = sideOffset(side, "Z");
-            if (sx == 0 && sy == 0 && sz == 0) return null;
-            return new BridgeAimPlanner.Face(x, y, z, sx, sy, sz);
-        } catch (Throwable ignored) {
-            return null;
-        }
+            int x=(int)component(blockPos,new String[]{"getX","func_177958_n","x"});
+            int y=(int)component(blockPos,new String[]{"getY","func_177956_o","y"});
+            int z=(int)component(blockPos,new String[]{"getZ","func_177952_p","z"});
+            int sx=sideOffset(side,"X"), sy=sideOffset(side,"Y"), sz=sideOffset(side,"Z");
+            if (Math.abs(sx)+Math.abs(sy)+Math.abs(sz)!=1) return null;
+            return new BridgeAimPlanner.Face(x,y,z,sx,sy,sz);
+        } catch (Throwable ignored) { return null; }
     }
 
-    private static int sideOffset(Object side, String axis) throws Exception {
-        String methodName = "getFrontOffset" + axis;
-        String fieldName = "offset" + axis;
-        Object value = invokeNoArgs(side, new String[]{methodName});
-        if (value instanceof Number) return ((Number)value).intValue();
-        value = readField(side, new String[]{fieldName, fieldName.toLowerCase()});
-        if (value instanceof Number) return ((Number)value).intValue();
-        return 0;
+    private static int sideOffset(Object side,String axis) throws Exception {
+        Object value=invokeNoArgs(side,new String[]{"getFrontOffset"+axis});
+        if(value instanceof Number)return ((Number)value).intValue();
+        value=readField(side,new String[]{"offset"+axis,"field_176754_o","field_176757_j"});
+        return value instanceof Number?((Number)value).intValue():0;
     }
 
-    private static Object invokeNoArgs(Object owner, String[] names) throws Exception {
-        for (String name : names) {
-            for (Class<?> c = owner.getClass(); c != null; c = c.getSuperclass()) {
-                try {
-                    Method m = c.getDeclaredMethod(name);
-                    m.setAccessible(true);
-                    return m.invoke(owner);
-                } catch (NoSuchMethodException ignored) { }
-            }
+    private static BridgeAimPlanner.Vec3 vector(Object value) throws Exception {
+        return new BridgeAimPlanner.Vec3(
+                component(value,new String[]{"xCoord","field_72450_a","x"}),
+                component(value,new String[]{"yCoord","field_72448_b","y"}),
+                component(value,new String[]{"zCoord","field_72449_c","z"}));
+    }
+
+    private static Object invokeNoArgs(Object owner,String[] names) throws Exception {
+        if(owner==null)return null;
+        for(String name:names)for(Class<?> c=owner.getClass();c!=null;c=c.getSuperclass()){
+            try{Method m=c.getDeclaredMethod(name);m.setAccessible(true);return m.invoke(owner);}
+            catch(NoSuchMethodException ignored){}
         }
         return null;
     }
 
-    private static Object readField(Object owner, String[] names) throws Exception {
-        if (owner == null) return null;
-        for (String name : names) {
-            for (Class<?> c = owner.getClass(); c != null; c = c.getSuperclass()) {
-                try {
-                    Field f = c.getDeclaredField(name);
-                    f.setAccessible(true);
-                    return f.get(owner);
-                } catch (NoSuchFieldException ignored) { }
-            }
+    private static Object readField(Object owner,String[] names) throws Exception {
+        if(owner==null)return null;
+        for(String name:names)for(Class<?> c=owner.getClass();c!=null;c=c.getSuperclass()){
+            try{Field f=c.getDeclaredField(name);f.setAccessible(true);return f.get(owner);}
+            catch(NoSuchFieldException ignored){}
         }
         return null;
     }
 
-    private static double component(Object owner, String[] names) throws Exception {
-        Object value = invokeNoArgs(owner, names);
-        if (!(value instanceof Number)) value = readField(owner, names);
-        if (!(value instanceof Number)) throw new NoSuchFieldException("Vector component " + java.util.Arrays.toString(names));
+    private static double component(Object owner,String[] names) throws Exception {
+        Object value=invokeNoArgs(owner,names);
+        if(!(value instanceof Number))value=readField(owner,names);
+        if(!(value instanceof Number))throw new NoSuchFieldException(java.util.Arrays.toString(names));
         return ((Number)value).doubleValue();
     }
 
     private static boolean hasVectorCoordinates(Class<?> type) {
-        String n = type.getName().toLowerCase();
-        if (n.contains("vec3")) return true;
-        try {
-            readField(type.newInstance(), new String[]{"xCoord", "x", "field_72450_a"});
-            return true;
-        } catch (Throwable ignored) {
-            for (Class<?> c = type; c != null; c = c.getSuperclass()) {
-                try { c.getDeclaredField("xCoord"); return true; } catch (Throwable ignored2) { }
-                try { c.getDeclaredField("x"); return true; } catch (Throwable ignored2) { }
-            }
-            return false;
+        for(Class<?> c=type;c!=null;c=c.getSuperclass()){
+            for(String n:new String[]{"xCoord","field_72450_a","x"})try{c.getDeclaredField(n);return true;}catch(NoSuchFieldException ignored){}
         }
+        return false;
     }
-
-    private static boolean isNumber(Class<?> c) {
-        return c == double.class || c == Double.class || c == float.class || c == Float.class
-                || Number.class.isAssignableFrom(c);
-    }
-    private static boolean finite(float v) { return !Float.isNaN(v) && !Float.isInfinite(v); }
+    private static boolean isNumber(Class<?> c){return c==double.class||c==Double.class||c==float.class||c==Float.class||Number.class.isAssignableFrom(c);}
+    private static boolean finite(float v){return !Float.isNaN(v)&&!Float.isInfinite(v);}
 }
