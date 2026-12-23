@@ -1,7 +1,7 @@
 """Speed-mode planning, ported from BridgeAim.java and SpeedFinish.java of Speed Telly
 (DanielAtias, GPL-3.0): the movement prediction, face pitch windows and the contact
 schedule (recovery / supportsOnly). Floats are rounded to 32 bit where Java uses float.
-Not ported here: classicLook and the Speed state machine."""
+Not ported here: the Speed state machine and the opening schedules."""
 import math
 import struct
 
@@ -192,6 +192,15 @@ class Recovery:
         return self.pitch[-1]
 
 
+class ClassicLook:
+    def __init__(self, pitch, turn_ticks, dip, cap_last, dip_from, dip_until, fourth_tick):
+        self.pitch, self.turn_ticks, self.dip, self.cap_last = f32(pitch), turn_ticks, f32(dip), cap_last
+        self.dip_from, self.dip_until, self.fourth_tick = dip_from, dip_until, fourth_tick
+
+    def gradual_dip(self):
+        return self.dip_from < self.fourth_tick
+
+
 class SpeedFinish:
     def __init__(self, aim, pos, velocity, on_ground, pitch, yaw, coast_ticks=0, coast_delay=0, late_coast=0,
                  brake_ticks=0, sign=0, sight_fraction=.5, preferred_dip=0.0, turning_inputs=None, reach=4.5):
@@ -265,6 +274,120 @@ class SpeedFinish:
         if self.touchdown == 0:
             return 0.0
         return dot(sub(self.eyes[self.touchdown], self.eyes[self.touchdown - 1]), self.aim.unit()) * .91
+
+    # -- the classic look (one sight through four contacts, then the dip)
+    def classic_look(self, entry_ticks, exact, fourth_block):
+        look = self._look(entry_ticks, False, False, exact, fourth_block)
+        if entry_ticks == 0 or (look is not None and (not exact or look.dip_until == entry_ticks + 4)):
+            return look
+        other = self._look(entry_ticks, True, False, exact, fourth_block)
+        if other is not None and (look is None or other.dip_until < look.dip_until):
+            look = other
+        if look is None:
+            look = self._look(entry_ticks, False, True, exact, fourth_block)
+        if look is None:
+            look = self._look(entry_ticks, True, True, exact, fourth_block)
+        return look
+
+    def _look(self, entry_ticks, cap_last, allow_landing, exact, fourth_block):
+        order = (0, 1, 2, 3, 4) if cap_last else (0, 1, 2, 4, 3)
+        td, aim = self.touchdown, self.aim
+        supported = td > 0 and (self._supports(self.bodies[td - 1], aim.speed_face(2).destination())
+                                or (cap_last and self._supports(self.bodies[td - 1], aim.speed_face(3).destination())))
+        limit = td + (1 if allow_landing and supported else 0)
+        first_tick = 2 if entry_ticks == 0 else entry_ticks - 1
+        earliest = 0 if entry_ticks == 0 else first_tick
+        if limit - earliest < len(order):
+            return None
+        windows = [[None] * limit for _ in order]
+        for index, o in enumerate(order):
+            face = aim.speed_face(o)
+            blk = block_box(face.destination())
+            reachable = False
+            for tick in range(earliest + index, limit - (len(order) - index) + 1):
+                if tick == td and index != len(order) - 1:
+                    continue
+                body = box_expand(self.bodies[tick], .035, 0, .035) if entry_ticks > 0 else self.bodies[tick]
+                if box_hits(body, blk):
+                    continue
+                fit = (self._window(face, self.eyes[tick], .045, .06) if entry_ticks > 0
+                       else self._window(face, self.eyes[tick], .035, .02))
+                windows[index][tick] = fit
+                reachable = reachable or fit is not None
+            if not reachable:
+                return None
+        for first in range(first_tick, earliest - 1, -1):
+            for end in range(first + 4, limit):
+                if fourth_block:
+                    ext = Face(aim.speed_face(3).destination(), aim.outward)
+                    if end + 1 > td or self._window(ext, self.eyes[end + 1], .035, .02) is None:
+                        continue
+                last = windows[4][end]
+                if last is None:
+                    continue
+                for fourth in range(end - 1, first + 2, -1):
+                    if windows[3][fourth] is None:
+                        continue
+                    best = self._fit_first_three(windows, first, fourth, end, cap_last, exact, entry_ticks == 0)
+                    if best is not None:
+                        return best
+        return None
+
+    @staticmethod
+    def _entry_can_dip(low, high, fourth, last):
+        return low <= fourth[1] and low <= last[1] and high + 12 >= last[0]
+
+    def _fit_first_three(self, windows, first, fourth, end, cap_last, exact, allow_early_dip):
+        pen, last = windows[3][fourth], windows[4][end]
+        best = gradual = None
+        best_margin = 0.0
+        last_first = first if exact else fourth - 3
+        for t in range(first, last_first + 1):
+            w1 = windows[0][t]
+            if w1 is None:
+                continue
+            for second in range(t + 1, fourth - 1):
+                w2 = windows[1][second]
+                if w2 is None:
+                    continue
+                for third in range(second + 1, fourth):
+                    w3 = windows[2][third]
+                    if w3 is None:
+                        continue
+                    base_low, base_high = max(w1[0], w2[0], w3[0]), min(w1[1], w2[1], w3[1])
+                    if base_low >= base_high:
+                        continue
+                    low, high = max(base_low, pen[0]), min(base_high, pen[1])
+                    if allow_early_dip and gradual is None and self._entry_can_dip(base_low, base_high, pen, last):
+                        gradual = self._fit_gradual_dip(base_low, base_high, pen, last, t, third, fourth, end, cap_last)
+                    if low > high or low > last[1]:
+                        continue
+                    dip = f32(min(12, max(0, min(f32(last[1] - low),
+                                                 max(self.preferred_dip, f32(f32(last[0] - high) + f32(.8)))))))
+                    low = max(low, f32(last[0] - dip))
+                    high = min(high, f32(last[1] - dip))
+                    if f32(high - low) <= best_margin:
+                        continue
+                    best_margin = f32(high - low)
+                    best = ClassicLook(f32(low + f32(self.sight_fraction * f32(high - low))), t + 1, dip, cap_last,
+                                       fourth + 1, end + 1, fourth + 1)
+        return best if best is not None else gradual
+
+    def _fit_gradual_dip(self, low, high, fourth, last, first_tick, third_tick, fourth_tick, end_tick, cap_last):
+        t = (fourth_tick - third_tick) / (end_tick - third_tick)
+        progress = t * t * (3 - 2 * t)
+        min_dip = max(0, max(last[0] - high, max((fourth[0] - high) / progress, (last[0] - fourth[1]) / (1 - progress))))
+        max_dip = min(12, min(last[1] - low, min((fourth[1] - low) / progress, (last[1] - fourth[0]) / (1 - progress))))
+        if min_dip >= max_dip:
+            return None
+        margin = .2 * (max_dip - min_dip)
+        dip = f32(max(min_dip + margin, min(max_dip - margin, float(self.preferred_dip))))
+        lo = f32(max(low, max(fourth[0] - progress * dip, last[0] - dip)))
+        hi = f32(min(high, min(fourth[1] - progress * dip, last[1] - dip)))
+        if hi <= lo:
+            return None
+        return ClassicLook(f32(lo + f32(self.sight_fraction * f32(hi - lo))), first_tick + 1, dip, cap_last,
+                           third_tick + 1, end_tick + 1, fourth_tick + 1)
 
     # -- costs
     def opener_cost(self, s):

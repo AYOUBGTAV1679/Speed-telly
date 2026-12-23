@@ -20,6 +20,11 @@ for c in cases:
             out.append(" metrics tl=%d adv=%s fwd=%s foot=%s sideC=%s sideU=%s" % (m.ticks_to_landing(), f(m.landing_advance()), f(m.forward_speed_at_landing()), str(m.has_landing_footing()).lower(), f(m.side_exit_cost(1, True)), f(m.side_exit_cost(-1, False))))
             pos = (c[0], c[1], c[2]); eye = (pos[0], pos[1] + S.f32(1.62), pos[2]); h = S.rotation(0, yaw)
             for i in range(5): out.append(" window%d=%s" % (i, w(S.window(aim, aim.speed_face(i), eye, h, 4.5, .035))))
+            for entry in (0, 2, 3, 4):
+                for exact in (True, False):
+                    for fb in (False, True):
+                        l = m.classic_look(entry, exact, fb)
+                        out.append(" look(%d,%s,%s)=%s" % (entry, str(exact).lower(), str(fb).lower(), "null" if l is None else "%s turn=%d dip=%s cap=%s from=%d until=%d fourth=%d" % (f(l.pitch), l.turn_ticks, f(l.dip), str(l.cap_last).lower(), l.dip_from, l.dip_until, l.fourth_tick)))
             for first in (2, 3, 4):
                 out.append(" recovery(%d,f,f)=%s" % (first, rec(m.recovery(first, False, False))))
                 out.append(" recovery(%d,t,t)=%s" % (first, rec(m.recovery(first, True, True))))

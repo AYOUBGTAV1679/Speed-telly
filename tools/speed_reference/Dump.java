@@ -62,6 +62,10 @@ public class Dump {
             Vec3d heading = rotation(0, yaw);
             Vec3d eye = getEyePos(p);
             for (int i = 0; i < 5; i++) System.out.println(" window" + i + "=" + w(SpeedFinish.window(aim, aim.speedFace(i), eye, heading, 4.5, .035)));
+            for (int entry : new int[]{0, 2, 3, 4}) for (boolean exact : new boolean[]{true, false}) for (boolean fb : new boolean[]{false, true}) {
+                SpeedFinish.ClassicLook l = m.classicLook(entry, exact ? SpeedFinish.FirstContact.EXACT : SpeedFinish.FirstContact.WIDEST, fb);
+                System.out.println(" look(" + entry + "," + exact + "," + fb + ")=" + (l == null ? "null" : f(l.pitch) + " turn=" + l.turnTicks + " dip=" + f(l.dip) + " cap=" + l.capLast + " from=" + l.dipFrom + " until=" + l.dipUntil + " fourth=" + l.fourthTick));
+            }
             for (int first = 2; first <= 4; first++) {
                 System.out.println(" recovery(" + first + ",f,f)=" + rec(m.recovery(first, false, false)));
                 System.out.println(" recovery(" + first + ",t,t)=" + rec(m.recovery(first, true, true)));
