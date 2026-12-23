@@ -114,13 +114,8 @@ jobs:
           $start = $readmeText.IndexOf('ملاحظة حول EXE')
           $end = $readmeText.IndexOf('التراخيص', $start)
           if ($start -lt 0 -or $end -lt 0) { throw 'Could not locate stale EXE note in README.' }
-          $replacement = @'
-ملاحظة حول EXE
---------------
-تم بناء SpeedTellyBridge.exe بنجاح على Windows 64-bit بواسطة GitHub Actions.
-الـEXE يتضمن Java Camera Agent وAttach Helper، وتوجد نسخ منفصلة منهما داخل هذه الحزمة.
-
-'@
+          $nl = [Environment]::NewLine
+          $replacement = 'ملاحظة حول EXE' + $nl + '--------------' + $nl + 'تم بناء SpeedTellyBridge.exe بنجاح على Windows 64-bit بواسطة GitHub Actions.' + $nl + 'الـEXE يتضمن Java Camera Agent وAttach Helper، وتوجد نسخ منفصلة منهما داخل هذه الحزمة.' + $nl + $nl
           $readmeText = $readmeText.Substring(0, $start) + $replacement + $readmeText.Substring($end)
           [IO.File]::WriteAllText($readme, $readmeText, [Text.UTF8Encoding]::new($false))
 
