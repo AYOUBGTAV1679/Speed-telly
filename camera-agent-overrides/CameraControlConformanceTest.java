@@ -232,6 +232,12 @@ public final class CameraControlConformanceTest {
 
     private static void testBridgeAimFacePatternsAndPhysics() {
         BridgeAimPlanner.Face root = new BridgeAimPlanner.Face(0,0,4,0,0,-1);
+        assertNear("speed placement contact 0", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(0), 0, .001);
+        assertNear("speed placement contact 1", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(1), 1, .001);
+        assertNear("speed placement contact 2", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(2), 2, .001);
+        assertNear("speed placement contact 3 uses cap face", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(3), 4, .001);
+        assertNear("speed placement contact 4 uses side face", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(4), 3, .001);
+        assertNear("speed placement overflow", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(5), -1, .001);
         BridgeAimPlanner.Face speed3 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.SPEED, 3, 1);
         assertNear("speedFace[3].x", speed3.x, 0, .001);
         assertNear("speedFace[3].y", speed3.y, 1, .001);
