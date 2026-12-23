@@ -36,14 +36,32 @@ jobs:
           $parts = Get-ChildItem 'camera-agent-source-parts' -Filter 'part*.b64' | Sort-Object Name
           if ($parts.Count -ne 6) { throw "Expected 6 source parts, found $($parts.Count)." }
           $payload = ($parts | ForEach-Object { (Get-Content $_.FullName -Raw).Trim() }) -join ''
-          if ($payload.Length -ne 47368) { throw "Source payload length mismatch: $($payload.Length)." }
-          $bytes = [Convert]::FromBase64String($payload)
+          $expectedHash = 'f8fb45b380a26f04f9997bfd6ca7913d0f1dcef29b4b3527d81696357617b303'
+          $bytes = $null
+          if ($payload.Length -eq 47368) {
+            $bytes = [Convert]::FromBase64String($payload)
+            $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+            if ($hash -ne $expectedHash) { throw "Source archive SHA-256 mismatch: $hash" }
+          }
+          elseif ($payload.Length -eq 47369) {
+            # One extra character was introduced while transferring part03.
+            # Try each single-character deletion and accept only the original SHA-256.
+            $chunk03 = (Get-Content 'camera-agent-source-parts/part03.b64' -Raw).Trim()
+            $before = (($parts | Select-Object -First 4 | ForEach-Object { (Get-Content $_.FullName -Raw).Trim() }) -join '')
+            $after = (Get-Content 'camera-agent-source-parts/part04.b64' -Raw).Trim()
+            for ($i = 0; $i -lt $chunk03.Length; $i++) {
+              $candidate = $before + $chunk03.Remove($i, 1) + $after
+              try {
+                $candidateBytes = [Convert]::FromBase64String($candidate)
+                $candidateHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($candidateBytes)).ToLowerInvariant()
+                if ($candidateHash -eq $expectedHash) { $bytes = $candidateBytes; break }
+              } catch { }
+            }
+            if ($null -eq $bytes) { throw "Could not repair the transferred archive part; SHA-256 did not match." }
+          }
+          else { throw "Unexpected source payload length: $($payload.Length)." }
           $archive = 'SpeedTellyBridge-CameraAgent-Source.zip'
           [IO.File]::WriteAllBytes($archive, $bytes)
-          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($hash -ne 'f8fb45b380a26f04f9997bfd6ca7913d0f1dcef29b4b3527d81696357617b303') {
-            throw "Source archive SHA-256 mismatch: $hash"
-          }
           Expand-Archive -Path $archive -DestinationPath 'camera-agent-unpacked' -Force
           $root = 'camera-agent-unpacked/SpeedTellyBridge-CameraAgent-Port'
           $required = @(
