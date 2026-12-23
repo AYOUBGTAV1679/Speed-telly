@@ -52,7 +52,18 @@ $commands = @'
             cameraPath = new CameraPathPlan(total, backStart, backEnd, forwardStart, forwardEnd,
                     baseYaw, turn, startPitch, middlePitch, endPitch, mix, centered, rhythm,
                     timeBias, pitchBow, flatMode, flatBend, speedPitchMode, pitchBias);
-            BridgeAimRuntimeAdapter.reset();
+            final Object aimMinecraft = requireMinecraft();
+            final CountDownLatch aimCaptured = new CountDownLatch(1);
+            schedule(aimMinecraft, new Runnable() {
+                @Override public void run() {
+                    try {
+                        BridgeAimRuntimeAdapter.begin(aimMinecraft, getPlayer(aimMinecraft), flatMode ? "FLAT" : "SPEED");
+                    } finally {
+                        aimCaptured.countDown();
+                    }
+                }
+            });
+            if (!aimCaptured.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
             return "SEGMENT_READY";
@@ -113,7 +124,7 @@ if (!$agent.Contains('if (p.length == 20 && "SEGMENT".equalsIgnoreCase(p[0]))'))
 $releaseMarker = '            lastCameraCommandNanos = 0L;' + $nl + '            final Object mc = getMinecraft();'
 if (!$agent.Contains('            cameraPath = null;' + $nl + '            final Object mc = getMinecraft();')) {
     if (!$agent.Contains($releaseMarker)) { throw 'ReplayAgent RELEASE insertion point missing.' }
-    $agent = $agent.Replace($releaseMarker, '            lastCameraCommandNanos = 0L;' + $nl + '            cameraPath = null;' + $nl + '            final Object mc = getMinecraft();')
+    $agent = $agent.Replace($releaseMarker, '            lastCameraCommandNanos = 0L;' + $nl + '            cameraPath = null;' + $nl + '            BridgeAimRuntimeAdapter.reset();' + $nl + '            final Object mc = getMinecraft();')
 }
 $agent = $agent.Replace('ERR use PING, STATUS, STATE, LOOK yaw pitch, RELEASE', 'ERR use PING, STATUS, STATE, SEGMENT ..., FRAME sample, LOOK yaw pitch, CLEAR_PATH, RELEASE')
 [IO.File]::WriteAllText($agentPath, $agent, [Text.UTF8Encoding]::new($false))
