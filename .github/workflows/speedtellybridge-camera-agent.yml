@@ -1,0 +1,102 @@
+name: SpeedTellyBridge Camera Agent - Windows EXE
+
+on:
+  push:
+    branches:
+      - feature/bridge-camera-agent-build
+    paths:
+      - 'camera-agent-source-parts/**'
+      - '.github/workflows/speedtellybridge-camera-agent.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Reconstruct and extract source package
+        shell: pwsh
+        run: |
+          $parts = Get-ChildItem 'camera-agent-source-parts' -Filter 'part*.b64' | Sort-Object Name
+          if ($parts.Count -ne 4) { throw "Expected 4 source parts, found $($parts.Count)." }
+          $payload = ($parts | ForEach-Object { (Get-Content $_.FullName -Raw).Trim() }) -join ''
+          if ($payload.Length -ne 47368) { throw "Source payload length mismatch: $($payload.Length)." }
+          $bytes = [Convert]::FromBase64String($payload)
+          $archive = 'SpeedTellyBridge-CameraAgent-Source.zip'
+          [IO.File]::WriteAllBytes($archive, $bytes)
+          $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne 'f8fb45b380a26f04f9997bfd6ca7913d0f1dcef29b4b3527d81696357617b303') {
+            throw "Source archive SHA-256 mismatch: $hash"
+          }
+          Expand-Archive -Path $archive -DestinationPath 'camera-agent-unpacked' -Force
+          $root = 'camera-agent-unpacked/SpeedTellyBridge-CameraAgent-Port'
+          $required = @(
+            "$root/speed_telly_bridge.py",
+            "$root/agent-src/dev/ayoub/replay/ReplayAgent.java",
+            "$root/attach-src/dev/ayoub/attach/AttachHelper.java",
+            "$root/tests/test_camera_port.py",
+            "$root/Build-Agent.bat",
+            "$root/Build-Windows.bat"
+          )
+          foreach ($file in $required) { if (!(Test-Path $file)) { throw "Missing source file: $file" } }
+          Get-ChildItem $root -Directory -Filter '__pycache__' -Recurse | Remove-Item -Recurse -Force
+          "SOURCE_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Python syntax and camera-port tests
+        shell: pwsh
+        run: |
+          python -m py_compile "$env:SOURCE_ROOT/speed_telly_bridge.py" "$env:SOURCE_ROOT/tests/test_camera_port.py"
+          if ($LASTEXITCODE -ne 0) { throw 'Python syntax check failed.' }
+          python "$env:SOURCE_ROOT/tests/test_camera_port.py"
+          if ($LASTEXITCODE -ne 0) { throw 'Camera-port tests failed.' }
+
+      - name: Build Java Agent and Windows EXE
+        shell: cmd
+        run: |
+          cd /d "%GITHUB_WORKSPACE%\camera-agent-unpacked\SpeedTellyBridge-CameraAgent-Port"
+          call Build-Windows.bat
+
+      - name: Verify EXE and bundled support files
+        shell: pwsh
+        run: |
+          $release = "$env:SOURCE_ROOT/release"
+          foreach ($file in @('SpeedTellyBridge.exe','SpeedTellyCameraAgent.jar','AttachHelper.jar','README-AR.txt')) {
+            $path = Join-Path $release $file
+            if (!(Test-Path $path)) { throw "Missing build output: $path" }
+            if ((Get-Item $path).Length -le 0) { throw "Empty build output: $path" }
+          }
+          Get-ChildItem $release | Select-Object Name,Length
+
+      - name: Create downloadable package
+        shell: pwsh
+        run: |
+          Compress-Archive -Path @(
+            "$env:SOURCE_ROOT/release/SpeedTellyBridge.exe",
+            "$env:SOURCE_ROOT/release/SpeedTellyCameraAgent.jar",
+            "$env:SOURCE_ROOT/release/AttachHelper.jar",
+            "$env:SOURCE_ROOT/release/README-AR.txt"
+          ) -DestinationPath 'SpeedTellyBridge-CameraAgent-Windows.zip' -CompressionLevel Optimal -Force
+
+      - name: Upload Windows build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpeedTellyBridge-CameraAgent-Windows
+          path: SpeedTellyBridge-CameraAgent-Windows.zip
+          if-no-files-found: error
+          retention-days: 30
