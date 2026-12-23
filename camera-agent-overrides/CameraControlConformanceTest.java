@@ -83,6 +83,9 @@ public final class CameraControlConformanceTest {
         float[] flatMid = flat.poseAt(16000);
         assertFinite("FlatLine yaw", flatMid[0]);
         assertFinite("FlatLine pitch", flatMid[1]);
+        assertNear("flat return apex yaw", flat.poseAt(60000)[0], -200, .02);
+        assertNear("flat return final yaw", flat.poseAt(77600)[0], -40, .02);
+        assertNear("flat return final pitch", flat.poseAt(77600)[1], 34, .02);
 
         CameraPathPlan pitchArc = new CameraPathPlan(80000,
                 8000, 24000, 60000, 77600,
@@ -92,7 +95,8 @@ public final class CameraControlConformanceTest {
         float[] pitchMid = pitchArc.poseAt(16000);
         assertFinite("SpeedPitch yaw", pitchMid[0]);
         assertFinite("SpeedPitch pitch", pitchMid[1]);
-        assertNear("SpeedPitch endpoint", pitchArc.poseAt(24000)[1], 76, .001);
+        assertNear("SpeedPitch placement endpoint", pitchArc.poseAt(24000)[1], 76, .001);
+        assertNear("SpeedPitch return endpoint", pitchArc.poseAt(77600)[1], 27, .001);
 
         SpeedPitch speedPitch = new SpeedPitch();
         speedPitch.approach(0, 1000, 10, 70, .1);
