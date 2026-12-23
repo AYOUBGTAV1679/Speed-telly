@@ -47,13 +47,21 @@ public final class BridgeAimRuntimeAdapter {
     public static synchronized float adjustPitch(final Object minecraft, final Object player,
                                                   final float yaw, final float currentPitch,
                                                   String patternName, int index, int leadTicks) {
-        return adjustPitch(minecraft, player, yaw, currentPitch, patternName, index, leadTicks, yaw);
+        return adjustPitch(minecraft, player, yaw, currentPitch, patternName, index, leadTicks, yaw, 1, false);
     }
 
     public static synchronized float adjustPitch(final Object minecraft, final Object player,
                                                   final float yaw, final float currentPitch,
                                                   String patternName, int index, int leadTicks,
                                                   float movementYaw) {
+        return adjustPitch(minecraft, player, yaw, currentPitch, patternName, index, leadTicks,
+                movementYaw, 1, false);
+    }
+
+    public static synchronized float adjustPitch(final Object minecraft, final Object player,
+                                                  final float yaw, final float currentPitch,
+                                                  String patternName, int index, int leadTicks,
+                                                  float movementYaw, int recoveryRise, boolean capLast) {
         if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)
                 || !finite(movementYaw)) return currentPitch;
         final BridgeAimPlanner.Pattern pattern = parsePattern(patternName);
@@ -76,13 +84,13 @@ public final class BridgeAimRuntimeAdapter {
             }
             if (launchFace == null) return currentPitch;
 
-            // SprintBridge.aimNextBlock() uses contact order 0,1,2,4,3
-            // for its default capLast=false five-block speed finish.
+            // Match SprintBridge.aimNextBlock(): capLast changes the contact
+            // order; recovery uses the selected rise from SpeedFinish.Recovery.
             final int faceIndex = pattern == BridgeAimPlanner.Pattern.SPEED
-                    ? speedPlacementFaceIndex(index) : Math.max(0, index);
+                    ? speedPlacementFaceIndex(index, capLast) : Math.max(0, index);
             final BridgeAimPlanner.Face target = pattern == BridgeAimPlanner.Pattern.DIRECT
                     ? (hitFace == null ? launchFace : hitFace)
-                    : BridgeAimPlanner.faceFor(launchFace, pattern, faceIndex, 1);
+                    : BridgeAimPlanner.faceFor(launchFace, pattern, faceIndex, Math.max(1, recoveryRise));
             if (target == null) return currentPitch;
 
             Object eyeObject = playerEye(player);
@@ -117,8 +125,14 @@ public final class BridgeAimRuntimeAdapter {
         }
     }
 
-    /** Mirrors SprintBridge.aimNextBlock()'s default capLast=false contact order. */
+    /** Mirrors SprintBridge.aimNextBlock()'s dynamic contact order. */
     public static int speedPlacementFaceIndex(int placementIndex) {
+        return speedPlacementFaceIndex(placementIndex, false);
+    }
+
+    public static int speedPlacementFaceIndex(int placementIndex, boolean capLast) {
+        if (placementIndex < 0 || placementIndex > 4) return -1;
+        if (capLast) return placementIndex;
         switch (placementIndex) {
             case 0: return 0;
             case 1: return 1;
