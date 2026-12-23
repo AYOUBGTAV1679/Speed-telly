@@ -78,7 +78,7 @@ $build = Normalize-LF([IO.File]::ReadAllText($buildPath))
 $oldAgentCompile = 'javac --release 8 -d build\agent agent-src\dev\ayoub\replay\ReplayAgent.java || exit /b 1'
 $allAgentCompile = @'
 del /q build\agent-sources.txt 2>nul
-for /r agent-src %%F in (*.java) do echo "%%F" >> build\agent-sources.txt
+for /r agent-src %%F in (*.java) do echo %%F >> build\agent-sources.txt
 javac --release 8 -d build\agent @build\agent-sources.txt || exit /b 1
 '@
 if ($build.Contains($oldAgentCompile)) { $build = $build.Replace($oldAgentCompile, $allAgentCompile.TrimEnd()) }
