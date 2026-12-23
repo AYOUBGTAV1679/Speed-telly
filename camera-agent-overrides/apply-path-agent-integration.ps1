@@ -58,6 +58,8 @@ $commands = @'
                 @Override public void run() {
                     try {
                         BridgeAimRuntimeAdapter.begin(aimMinecraft, getPlayer(aimMinecraft), flatMode ? "FLAT" : "SPEED");
+                    } catch (Throwable aimError) {
+                        lastError = "BridgeAim launch-face capture: " + safe(aimError.getMessage());
                     } finally {
                         aimCaptured.countDown();
                     }
