@@ -74,7 +74,7 @@ $commands = @'
             cameraOwned = true;
             return "SEGMENT_READY";
         }
-        if ((p.length == 2 || p.length == 4 || p.length == 5 || p.length == 6) && "FRAME".equalsIgnoreCase(p[0])) {
+        if ((p.length == 2 || p.length == 4 || p.length == 5 || p.length == 6 || p.length == 7 || p.length == 8) && "FRAME".equalsIgnoreCase(p[0])) {
             final CameraPathPlan plan = cameraPath;
             if (plan == null) return "ERR no-segment";
             final long sample = Long.parseLong(p[1]);
@@ -84,7 +84,9 @@ $commands = @'
             final String aimPattern = p.length >= 4 ? p[2] : "DIRECT";
             final int aimIndex = p.length >= 4 ? Math.max(0, Integer.parseInt(p[3])) : 0;
             final int aimLeadTicks = p.length >= 5 ? Math.max(0, Math.min(4, Integer.parseInt(p[4]))) : 0;
-            final float movementYaw = p.length == 6 ? Float.parseFloat(p[5]) : yaw;
+            final float movementYaw = p.length >= 6 ? Float.parseFloat(p[5]) : yaw;
+            final int recoveryRise = p.length >= 7 ? Math.max(1, Math.min(3, Integer.parseInt(p[6]))) : 1;
+            final boolean capLast = p.length == 8 && "1".equals(p[7]);
             final Object mc = requireMinecraft();
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
@@ -101,7 +103,7 @@ $commands = @'
                             lastError = "Camera will work, but mouse suppression failed: " + safe(mouseError.getMessage());
                         }
                         applyLook(mc, yaw, pitch);
-                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw);
+                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw, recoveryRise, capLast);
                         if (finite(aimedPitch) && Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
                         if (!mouseInstallFailed) lastError = "";
                     } catch (Throwable error) {
@@ -154,13 +156,14 @@ $newMethods = @'
         if response != "SEGMENT_READY":
             raise RuntimeError("Camera Agent segment setup: " + response)
 
-    def frame(self, sample, aim_mode="DIRECT", aim_index=0, lead_ticks=0, movement_yaw=None):
+    def frame(self, sample, aim_mode="DIRECT", aim_index=0, lead_ticks=0, movement_yaw=None, recovery_rise=1, cap_last=False):
         mode = str(aim_mode).upper()
         if mode not in ("DIRECT", "FLAT", "FLAT_SPEED", "SPEED", "RECOVERY"):
             mode = "DIRECT"
         command = "FRAME %d %s %d %d" % (max(0, int(sample)), mode, max(0, int(aim_index)), max(0, min(4, int(lead_ticks))))
         if movement_yaw is not None:
             command += " %.6f" % float(movement_yaw)
+        command += " %d %d" % (max(1, min(3, int(recovery_rise))), 1 if cap_last else 0)
         response = self.command(command)
         parts = response.split()
         if len(parts) >= 4 and parts[0] == "POSE":
