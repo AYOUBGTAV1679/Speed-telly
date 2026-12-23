@@ -32,12 +32,25 @@ public final class CameraPathPlan {
         back.begin(this.backStart,backDuration,baseYaw,this.startPitch,baseYaw+turn,this.middlePitch,0.0,.65,pitchBow);
         back.usePlacementStroke(mix,centered);back.setRhythm(rhythm);back.setTimeBias(timeBias);
         int forwardDuration=(int)Math.max(1L,this.forwardEnd-this.forwardStart);
-        forward.begin(this.forwardStart,forwardDuration,baseYaw+turn,this.middlePitch,baseYaw,this.endPitch,0.0,.65,pitchBow);
-        forward.useReferenceStroke(false,mix,true);forward.setRhythm(rhythm);forward.setTimeBias(timeBias);
         if(flatLineMode){
             FlatLine.Arc arc=new FlatLine.Arc(baseYaw,this.startPitch,baseYaw+turn,flatBend,false);
             flatLine=new FlatLine(this.backStart,backDuration,arc,this.startPitch,this.middlePitch,0.0f);
-        }else flatLine=null;
+            // Match SprintBridge's flat return: carry the FlatLine's terminal
+            // angular velocity into the rounded opening-return stroke.
+            forward.beginOpeningReturn(this.forwardStart,forwardDuration,baseYaw+turn,this.middlePitch,
+                    baseYaw,this.endPitch,flatLine,this.backEnd);
+            forward.setOpeningPitchArc(pitchBow);
+        }else{
+            flatLine=null;
+            double incomingYawRate=this.forwardStart==this.backEnd
+                    ? back.yawAt(this.backEnd)-back.yawAt(this.backEnd-1) : 0.0;
+            forward.begin(this.forwardStart,forwardDuration,baseYaw+turn,this.middlePitch,
+                    baseYaw,this.endPitch,incomingYawRate,.65,pitchBow);
+            forward.useReferenceStroke(false,mix,true);
+            if(incomingYawRate!=0)forward.carryYawRate(incomingYawRate);
+        }
+        forward.setRhythm(-rhythm);
+        forward.setTimeBias(timeBias);
         if(speedPitchMode){
             backPitch.approach(this.backStart,this.backEnd,this.startPitch,this.middlePitch,pitchBias);
             forwardPitch.approach(this.forwardStart,this.forwardEnd,this.middlePitch,this.endPitch,-pitchBias*.5);
