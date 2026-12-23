@@ -34,7 +34,7 @@ jobs:
         shell: pwsh
         run: |
           $parts = Get-ChildItem 'camera-agent-source-parts' -Filter 'part*.b64' | Sort-Object Name
-          if ($parts.Count -ne 4) { throw "Expected 4 source parts, found $($parts.Count)." }
+          if ($parts.Count -ne 6) { throw "Expected 6 source parts, found $($parts.Count)." }
           $payload = ($parts | ForEach-Object { (Get-Content $_.FullName -Raw).Trim() }) -join ''
           if ($payload.Length -ne 47368) { throw "Source payload length mismatch: $($payload.Length)." }
           $bytes = [Convert]::FromBase64String($payload)
