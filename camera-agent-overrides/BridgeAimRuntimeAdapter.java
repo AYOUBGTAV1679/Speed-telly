@@ -15,6 +15,7 @@ public final class BridgeAimRuntimeAdapter {
     private static BridgeAimPlanner.Face launchFace;
     private static BridgeAimPlanner.Pattern activePattern = BridgeAimPlanner.Pattern.DIRECT;
     private static int previousIndex = -1;
+    private static boolean launchCaptureAttempted;
 
     private BridgeAimRuntimeAdapter() { }
 
@@ -22,6 +23,7 @@ public final class BridgeAimRuntimeAdapter {
         launchFace = null;
         activePattern = BridgeAimPlanner.Pattern.DIRECT;
         previousIndex = -1;
+        launchCaptureAttempted = false;
     }
 
     /**
@@ -32,6 +34,7 @@ public final class BridgeAimRuntimeAdapter {
     public static synchronized void begin(Object minecraft, Object player, String patternName) {
         reset();
         activePattern = parsePattern(patternName);
+        launchCaptureAttempted = true;
         if (minecraft == null || player == null) return;
         try {
             BridgeAimPlanner.Face face = faceFromHit(playerRayTrace(player, interactionRange(minecraft, player)));
@@ -60,7 +63,10 @@ public final class BridgeAimRuntimeAdapter {
             double reach = interactionRange(minecraft, player);
             Object currentHit = playerRayTrace(player, reach);
             BridgeAimPlanner.Face hitFace = faceFromHit(currentHit);
-            if (launchFace == null && hitFace != null && horizontal(hitFace)) launchFace = hitFace;
+            if (launchFace == null && !launchCaptureAttempted && hitFace != null && horizontal(hitFace)) {
+                launchFace = hitFace;
+                launchCaptureAttempted = true;
+            }
             if (launchFace == null) return currentPitch;
 
             final BridgeAimPlanner.Face target = pattern == BridgeAimPlanner.Pattern.DIRECT
