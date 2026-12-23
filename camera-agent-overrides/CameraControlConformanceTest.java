@@ -27,6 +27,7 @@ public final class CameraControlConformanceTest {
         testFlatLineAndSpeedPitchModes();
         testBridgeAimCandidateRay();
         testBridgeAimRuntimeAdapter();
+        testBridgeAimFacePatternsAndPhysics();
         System.out.println("CameraControlConformanceTest: PASS");
     }
 
@@ -138,9 +139,61 @@ public final class CameraControlConformanceTest {
     public static final class MockAimMinecraft { public final MockWorld theWorld = new MockWorld(); }
 
     private static void testBridgeAimRuntimeAdapter() {
-        float adjusted = BridgeAimRuntimeAdapter.adjustPitch(new MockAimMinecraft(), new MockAimPlayer(), 0.0f, 12.0f);
+        float adjusted = BridgeAimRuntimeAdapter.adjustPitch(new MockAimMinecraft(), new MockAimPlayer(), 0.0f, 12.0f, "SPEED", 0);
         assertFinite("runtime BridgeAim pitch", adjusted);
-        assertNear("BridgeAim fail-safe", BridgeAimRuntimeAdapter.adjustPitch(null, null, 0.0f, 12.0f), 12.0f, .001);
+        assertNear("BridgeAim fail-safe", BridgeAimRuntimeAdapter.adjustPitch(null, null, 0.0f, 12.0f, "SPEED", 0), 12.0f, .001);
+    }
+
+
+    private static void testBridgeAimFacePatternsAndPhysics() {
+        BridgeAimPlanner.Face root = new BridgeAimPlanner.Face(0,0,4,0,0,-1);
+        BridgeAimPlanner.Face speed3 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.SPEED, 3, 1);
+        assertNear("speedFace[3].x", speed3.x, 0, .001);
+        assertNear("speedFace[3].y", speed3.y, 1, .001);
+        assertNear("speedFace[3].z", speed3.z, 2, .001);
+        assertNear("speedFace[3].sideX", speed3.sx, 0, .001);
+        assertNear("speedFace[3].sideY", speed3.sy, 0, .001);
+        assertNear("speedFace[3].sideZ", speed3.sz, -1, .001);
+
+        BridgeAimPlanner.Face flatSpeed3 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.FLAT_SPEED, 3, 1);
+        assertNear("flatSpeedFace[3].y", flatSpeed3.y, 0, .001);
+        assertNear("flatSpeedFace[3].z", flatSpeed3.z, 2, .001);
+        assertNear("flatSpeedFace[3].sideY", flatSpeed3.sy, 1, .001);
+
+        BridgeAimPlanner.Face recovery2 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.RECOVERY, 2, 1);
+        assertNear("recoveryFace[2].y", recovery2.y, 1, .001);
+        assertNear("recoveryFace[2].z", recovery2.z, 3, .001);
+
+        java.util.Set<String> placed = new java.util.HashSet<String>();
+        for (int i=0;i<4;i++) {
+            BridgeAimPlanner.Face f=BridgeAimPlanner.faceFor(root,BridgeAimPlanner.Pattern.SPEED,i,1);
+            placed.add(f.destinationX()+":"+f.destinationY()+":"+f.destinationZ());
+        }
+        if (!BridgeAimPlanner.needsCenterBlock(root, placed))
+            throw new AssertionError("needsCenterBlock must recognize the four original speed supports.");
+
+        BridgeAimPlanner.Vec3 predicted = BridgeAimPlanner.predictedAirEye(
+                new BridgeAimPlanner.Vec3(0,2,0), new BridgeAimPlanner.Vec3(0,0,0),
+                new BridgeAimPlanner.Vec3(0,0,0.1), 2, true, null);
+        assertNear("predicted eye z", (float)predicted.z, 0.291, .002);
+
+        boolean leaves = BridgeAimPlanner.wouldLeaveFooting(
+                new BridgeAimPlanner.Vec3(.5,1,-3.9), new BridgeAimPlanner.Vec3(0,0,-.2),
+                .6, new BridgeAimPlanner.Vec3(.5,.5,.5), 2, new BridgeAimPlanner.Vec3(0,0,-1));
+        if (!leaves) throw new AssertionError("wouldLeaveFooting should detect the original overhang case.");
+
+        final BridgeAimPlanner.Face top = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.SPEED, 1, 1);
+        float topPitch = BridgeAimPlanner.pitch(
+                new BridgeAimPlanner.Vec3(.5,1.62,.5), top,
+                new BridgeAimPlanner.Vec3(0,0,-1), new BridgeAimPlanner.Vec3(0,0,1),
+                .5, Float.NaN, 4.5,
+                new BridgeAimPlanner.Raycaster() {
+                    @Override public BridgeAimPlanner.Face raycast(BridgeAimPlanner.Vec3 from, BridgeAimPlanner.Vec3 to) {
+                        return top;
+                    }
+                });
+        assertFinite("top-face pitch with horizontal outward", topPitch);
+        if (!(topPitch < 0)) throw new AssertionError("top-face solver should use the ledge outward axis, not UP as its axis.");
     }
 
     private static void assertFinite(String label, float actual) {
