@@ -97,6 +97,14 @@ class BridgeLogic(unittest.TestCase):
         self.assertEqual(seen, [(True, False, False), (True, True, False), (False, True, False),
                                 (False, True, True), (False, False, True)])
 
+    def test_drift_is_leaned_against_and_limited(self):
+        base = dict(ground=False, y=28.0, my=0.16, mz=0.48, yaw=172.0, pitch=56.0, z=1.4)
+        for x, sign in ((0.0, -1), (1.0, 1)):   # heading 0: right is -x
+            r = Rig([frame(x=0.5, z=0.9), frame(x=x, **base)])
+            r.step(); r.step(); self.assertEqual(r.bridge.side_sign, sign, x)
+        r = Rig([frame(x=0.5, z=0.9), frame(x=2.0, **base), frame(x=2.0, **base)]); r.step(); r.step()
+        self.assertFalse(r.step()); self.assertIn("drifted", r.bridge.stopped)
+
     def test_refused_camera_stops(self):
         r = Rig([frame(yaw=170.0), frame()]); r.bridge.look = lambda y, p: "ERR|NOT_SINGLEPLAYER"
         r.step(); self.assertFalse(r.step()); self.assertFalse(r.keys.held)

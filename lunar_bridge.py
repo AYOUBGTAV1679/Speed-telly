@@ -82,6 +82,7 @@ class LunarBridge:
         self.refused = None
         # Stages follow BridgeCycle.java: takeoff, flight, placing, landing, then rebound.
         self.stage = "TAKEOFF"
+        self.lane = None
         self.line, self.line_t, self.takeoff_cell, self.side_sign = None, 0.0, None, 1
         self.jump_blocks = 0
         self.turn = None
@@ -140,12 +141,25 @@ class LunarBridge:
                           ("a", k.side() and self.strafe == "a"), ("d", k.side() and self.strafe == "d")):
             self.keys.set(key, down)
 
+    def _lateral(self, f):
+        """Blocks right of the row's centre line (positive = right of the heading)."""
+        if self.lane is None:
+            return 0.0
+        r = math.radians(self.heading)
+        right = (-math.cos(r), -math.sin(r))
+        return (f["x"] - self.lane[0]) * right[0] + (f["z"] - self.lane[1]) * right[1]
+
     def _plan_stroke(self, f, t):
         """One flat-row stroke from the live view, once the camera is looking back."""
         cell = self._last_block(f) or self.takeoff_cell
         if not cell:
             return
-        self.side_sign = -self.side_sign
+        lateral = self._lateral(f)
+        if abs(lateral) > 0.9:
+            self.refused = "drifted %.1f blocks off the row" % lateral
+            return
+        # Looking right of straight-back carries the player right, so lean against the drift.
+        self.side_sign = -1 if lateral > .12 else 1 if lateral < -.12 else -self.side_sign
         end = f["yaw"] + wrap(self.back + self.side_sign * (3.0 + 5.5 * random.random()) - f["yaw"])
         bend = self.side_sign * random.uniform(0.55, 1.3) * random.choice((1, -1))
         self.line = flat_line.plan((f["x"], f["y"], f["z"]), (f.get("mx", 0), f["my"], f.get("mz", 0)),
@@ -190,7 +204,8 @@ class LunarBridge:
             return self.stop("camera refused: " + self.refused)
         if f["ground"]:
             if self.y0 is None:
-                self.y0, self.support_y = f["y"], math.floor(f["y"] - 1e-3)   # block layer under the feet
+                self.y0, self.support_y = f["y"], math.floor(f["y"] - 1e-3)
+                self.lane = (f["x"], f["z"])   # block layer under the feet
             elif abs(f["y"] - self.y0) > 0.05:
                 return self.stop("height changed; only flat bridging is supported")
             if self.air_since is not None:   # just landed
