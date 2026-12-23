@@ -28,6 +28,7 @@ public final class CameraControlConformanceTest {
         testBridgeAimCandidateRay();
         testBridgeAimRuntimeAdapter();
         testBridgeAimSrgHitMapping();
+        testBridgeAimLaunchFaceLifecycle();
         testBridgeAimFacePatternsAndPhysics();
         System.out.println("CameraControlConformanceTest: PASS");
     }
@@ -170,6 +171,25 @@ public final class CameraControlConformanceTest {
         float adjusted = BridgeAimRuntimeAdapter.adjustPitch(new MockAimMinecraft(), new MockAimPlayer(), 0.0f, 12.0f, "SPEED", 0, 2);
         assertFinite("runtime BridgeAim pitch", adjusted);
         assertNear("BridgeAim fail-safe", BridgeAimRuntimeAdapter.adjustPitch(null, null, 0.0f, 12.0f, "SPEED", 0, 0), 12.0f, .001);
+    }
+
+    private static void testBridgeAimLaunchFaceLifecycle() throws Exception {
+        BridgeAimRuntimeAdapter.reset();
+        MockAimMinecraft mc = new MockAimMinecraft();
+        MockAimPlayer player = new MockAimPlayer();
+        BridgeAimRuntimeAdapter.begin(mc, player, "SPEED");
+        java.lang.reflect.Field launch = BridgeAimRuntimeAdapter.class.getDeclaredField("launchFace");
+        launch.setAccessible(true);
+        Object captured = launch.get(null);
+        if (captured == null) throw new AssertionError("BridgeAim must capture the takeoff face before the first camera frame.");
+        java.lang.reflect.Field previous = BridgeAimRuntimeAdapter.class.getDeclaredField("previousIndex");
+        previous.setAccessible(true);
+        previous.setInt(null, 3);
+        BridgeAimRuntimeAdapter.adjustPitch(mc, player, 0.0f, 12.0f, "SPEED", 0, 1);
+        Object afterIndexReset = launch.get(null);
+        if (captured != afterIndexReset)
+            throw new AssertionError("A placement index wrap must not replace the captured takeoff face.");
+        BridgeAimRuntimeAdapter.reset();
     }
 
 
