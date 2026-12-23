@@ -174,4 +174,15 @@ if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.f
     throw 'Python Engine.segment was not connected to the Java camera path.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
-Write-Host 'Connected the desktop controller to the original in-game camera path planner.'
+
+$readmePath = Join-Path $SourceRoot 'README-AR.txt'
+$readme = [IO.File]::ReadAllText($readmePath) -replace "\r\n", $nl
+$oldPortNote = 'النقل يخص طبقة التحكم الفعلية بالكاميرا وإيقاف مدخل الماوس المتعارض. لم أنقل مخطط المود الكامل مثل TurnPath وBridgeAim وقرارات التصويب المعتمدة على هندسة العالم؛ منحنيات وتوقيتات برنامج Bridge تبقى كما هي.'
+$newPortNote = 'تم نقل واستخدام TurnPath وFlatLine وSpeedPitch داخل Java Camera Agent، وأصبح Agent يحسب مسار yaw/pitch الأصلي لكل عينة زمنية ثم يطبقه داخل خيط Minecraft. تم تضمين BridgeAimPlanner واختبار هندسة اختيار وجه البلوك؛ لكن اختيار الهدف الكامل المعتمد على حالة العالم والفيزياء داخل SprintBridge الأصلي لم يُنقل بالكامل. يحافظ البرنامج على جدولة الحركة والنقرات الموجودة فيه.'
+if ($readme.Contains($oldPortNote)) { $readme = $readme.Replace($oldPortNote, $newPortNote) }
+$oldTest = '- اختبار Java Agent القياسي على Mock Minecraft JVM: PASS.' + $nl + '- اختبار معادلة setAngles ومزامنة yaw-head على JVM تجريبية: PASS.'
+$newTest = '- اختبار Java Agent على Mock Minecraft JVM: PASS.' + $nl + '- اختبارات TurnPath وFlatLine وSpeedPitch وBridgeAimPlanner: PASS.' + $nl + '- اختبار معادلة setAngles ومزامنة yaw-head: PASS.'
+if ($readme.Contains($oldTest)) { $readme = $readme.Replace($oldTest, $newTest) }
+if (!$readme.Contains('TurnPath وFlatLine وSpeedPitch داخل Java Camera Agent')) { throw 'README camera core documentation was not updated.' }
+[IO.File]::WriteAllText($readmePath, $readme, [Text.UTF8Encoding]::new($false))
+Write-Host 'Connected the desktop controller to the original in-game camera path planner and updated release documentation.'
