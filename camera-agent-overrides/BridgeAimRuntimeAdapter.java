@@ -157,8 +157,8 @@ public final class BridgeAimRuntimeAdapter {
     private static BridgeAimPlanner.Face faceFromHit(Object hit) {
         if (hit == null) return null;
         try {
-            Object blockPos = readField(hit, new String[]{"blockPos", "field_178784_b"});
-            if (blockPos == null) blockPos = invokeNoArgs(hit, new String[]{"getBlockPos", "func_178782_a"});
+            Object blockPos = invokeNoArgs(hit, new String[]{"getBlockPos", "func_178782_a"});
+            if (blockPos == null) blockPos = readField(hit, new String[]{"blockPos"});
             Object side = readField(hit, new String[]{"sideHit", "field_178784_ba"});
             if (side == null) side = invokeNoArgs(hit, new String[]{"getSideHit"});
             if (blockPos == null || side == null) return null;
