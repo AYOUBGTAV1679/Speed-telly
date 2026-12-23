@@ -38,16 +38,18 @@ public final class CameraPathPlan {
             // Match SprintBridge's flat return: carry the FlatLine's terminal
             // angular velocity into the rounded opening-return stroke.
             forward.beginOpeningReturn(this.forwardStart,forwardDuration,baseYaw+turn,this.middlePitch,
-                    baseYaw,this.endPitch,flatLine,this.backEnd);
+                    baseYaw,this.endPitch,flatLine,this.backEnd,.65);
             forward.setOpeningPitchArc(pitchBow);
         }else{
             flatLine=null;
-            double incomingYawRate=this.forwardStart==this.backEnd
+            double incomingYawRate=this.forwardStart==this.backEnd && this.backEnd>0
                     ? back.yawAt(this.backEnd)-back.yawAt(this.backEnd-1) : 0.0;
+            double incomingYawAcceleration=this.backEnd>1
+                    ? incomingYawRate-(back.yawAt(this.backEnd-1)-back.yawAt(this.backEnd-2)) : 0.0;
             forward.begin(this.forwardStart,forwardDuration,baseYaw+turn,this.middlePitch,
                     baseYaw,this.endPitch,incomingYawRate,.65,pitchBow);
             forward.useReferenceStroke(false,mix,true);
-            if(incomingYawRate!=0)forward.carryYawRate(incomingYawRate);
+            if(incomingYawRate!=0)forward.continueReferenceStroke(incomingYawRate,incomingYawAcceleration);
         }
         forward.setRhythm(-rhythm);
         forward.setTimeBias(timeBias);
