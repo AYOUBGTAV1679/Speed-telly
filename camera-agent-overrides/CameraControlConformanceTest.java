@@ -29,6 +29,7 @@ public final class CameraControlConformanceTest {
         testBridgeAimRuntimeAdapter();
         testBridgeAimSrgHitMapping();
         testBridgeAimLaunchFaceLifecycle();
+        testBridgeAimCaptureFailureDoesNotRelearn();
         testBridgeAimFacePatternsAndPhysics();
         System.out.println("CameraControlConformanceTest: PASS");
     }
@@ -140,7 +141,8 @@ public final class CameraControlConformanceTest {
     }
     public static final class MockAimPlayer {
         public double lastRayTraceReach;
-        public MockHit rayTrace(double reach, float partialTicks) { lastRayTraceReach = reach; return new MockHit(); }
+        public MockHit hit = new MockHit();
+        public MockHit rayTrace(double reach, float partialTicks) { lastRayTraceReach = reach; return hit; }
         public MockVec3 getPositionEyes(float partialTicks) { return new MockVec3(.5, 1.62, .5); }
     }
     public static final class MockController {
@@ -204,6 +206,22 @@ public final class CameraControlConformanceTest {
         BridgeAimRuntimeAdapter.reset();
     }
 
+
+    private static void testBridgeAimCaptureFailureDoesNotRelearn() throws Exception {
+        BridgeAimRuntimeAdapter.reset();
+        MockAimMinecraft mc = new MockAimMinecraft();
+        MockAimPlayer player = new MockAimPlayer();
+        player.hit = null;
+        BridgeAimRuntimeAdapter.begin(mc, player, "SPEED");
+        java.lang.reflect.Field launch = BridgeAimRuntimeAdapter.class.getDeclaredField("launchFace");
+        launch.setAccessible(true);
+        if (launch.get(null) != null) throw new AssertionError("An absent takeoff hit must not create a launch face.");
+        player.hit = new MockHit();
+        BridgeAimRuntimeAdapter.adjustPitch(mc, player, 0.0f, 12.0f, "SPEED", 0, 1);
+        if (launch.get(null) != null)
+            throw new AssertionError("BridgeAim must not capture a new hit after the camera has already started moving.");
+        BridgeAimRuntimeAdapter.reset();
+    }
 
     private static void testBridgeAimFacePatternsAndPhysics() {
         BridgeAimPlanner.Face root = new BridgeAimPlanner.Face(0,0,4,0,0,-1);
