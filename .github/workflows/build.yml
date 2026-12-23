@@ -112,7 +112,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path "dist/source/launcher" | Out-Null
           New-Item -ItemType Directory -Force -Path "dist/source/camera-agent" | Out-Null
-          Copy-Item "speed_telly_bridge.py","jvm_discovery.py","mouse_look.py","game_input.py","lunar_bridge.py","flat_line.py","turn_keys.py","README.md","NOTICE.txt","requirements.txt" "dist/source/launcher/"
+          Copy-Item "speed_telly_bridge.py","jvm_discovery.py","mouse_look.py","game_input.py","lunar_bridge.py","flat_line.py","turn_keys.py","speed_finish.py","README.md","NOTICE.txt","requirements.txt" "dist/source/launcher/"
           Copy-Item "tools/patch_embedded_core.ps1","tools/test_camera_agent_integration.py","tools/test_jvm_discovery.py","tools/test_mouse_look.py","tools/test_lunar_bridge.py","tools/test_agent_live.py","tools/fake_forge" "dist/source/launcher/"
           Copy-Item "camera-agent/src","camera-agent/attach","camera-agent/manifest.mf","camera-agent/Build-CameraAgent.bat","camera-agent/RelocateAsm.java" "dist/source/camera-agent/" -Recurse -Force
           Copy-Item "vendor/speed-telly-src" "dist/source/upstream-speed-telly" -Recurse -Force
