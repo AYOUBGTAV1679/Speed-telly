@@ -1,0 +1,183 @@
+param([Parameter(Mandatory=$true)][string]$SourceRoot)
+$ErrorActionPreference = 'Stop'
+$nl = [string][char]10
+
+$agentPath = Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/ReplayAgent.java'
+$agent = [IO.File]::ReadAllText($agentPath) -replace "\r\n", $nl
+$field = '    private static volatile boolean mouseInstallFailed;'
+if (!$agent.Contains('private static volatile CameraPathPlan cameraPath;')) {
+    if (!$agent.Contains($field)) { throw 'ReplayAgent cameraPath field insertion point missing.' }
+    $agent = $agent.Replace($field, $field + $nl + '    private static volatile CameraPathPlan cameraPath;')
+}
+
+$commands = @'
+        if (p.length == 20 && "SEGMENT".equalsIgnoreCase(p[0])) {
+            long total = Long.parseLong(p[1]);
+            long backStart = Long.parseLong(p[2]);
+            long backEnd = Long.parseLong(p[3]);
+            long forwardStart = Long.parseLong(p[4]);
+            long forwardEnd = Long.parseLong(p[5]);
+            float baseYaw = Float.parseFloat(p[6]);
+            float turn = Float.parseFloat(p[7]);
+            float startPitch = Float.parseFloat(p[8]);
+            float middlePitch = Float.parseFloat(p[9]);
+            float endPitch = Float.parseFloat(p[10]);
+            double mix = Double.parseDouble(p[11]);
+            boolean centered = "1".equals(p[12]);
+            double rhythm = Double.parseDouble(p[13]);
+            double timeBias = Double.parseDouble(p[14]);
+            double pitchBow = Double.parseDouble(p[15]);
+            boolean flatMode = "1".equals(p[16]);
+            double flatBend = Double.parseDouble(p[17]);
+            boolean speedPitchMode = "1".equals(p[18]);
+            double pitchBias = Double.parseDouble(p[19]);
+            if (total < 1 || !finite(baseYaw) || !finite(turn) || !finite(startPitch)
+                    || !finite(middlePitch) || !finite(endPitch) || !finite((float)mix)
+                    || !finite((float)rhythm) || !finite((float)timeBias) || !finite((float)pitchBow)
+                    || !finite((float)flatBend) || !finite((float)pitchBias)) return "ERR invalid-segment";
+            cameraPath = new CameraPathPlan(total, backStart, backEnd, forwardStart, forwardEnd,
+                    baseYaw, turn, startPitch, middlePitch, endPitch, mix, centered, rhythm,
+                    timeBias, pitchBow, flatMode, flatBend, speedPitchMode, pitchBias);
+            lastCameraCommandNanos = System.nanoTime();
+            cameraOwned = true;
+            return "SEGMENT_READY";
+        }
+        if (p.length == 2 && "FRAME".equalsIgnoreCase(p[0])) {
+            final CameraPathPlan plan = cameraPath;
+            if (plan == null) return "ERR no-segment";
+            final long sample = Long.parseLong(p[1]);
+            final float[] pose = plan.poseAt(sample);
+            final float yaw = pose[0];
+            final float pitch = pose[1];
+            final Object mc = requireMinecraft();
+            lastCameraCommandNanos = System.nanoTime();
+            cameraOwned = true;
+            final CountDownLatch completed = new CountDownLatch(1);
+            final AtomicReference<String> failure = new AtomicReference<String>();
+            schedule(mc, new Runnable() {
+                @Override public void run() {
+                    try {
+                        try {
+                            installControlledMouse(mc);
+                            mouseInstallFailed = false;
+                        } catch (Throwable mouseError) {
+                            mouseInstallFailed = true;
+                            lastError = "Camera will work, but mouse suppression failed: " + safe(mouseError.getMessage());
+                        }
+                        applyLook(mc, yaw, pitch);
+                        if (!mouseInstallFailed) lastError = "";
+                    } catch (Throwable error) {
+                        String message = error.getClass().getSimpleName() + ": " + safe(error.getMessage());
+                        lastError = message;
+                        failure.set(message);
+                    } finally { completed.countDown(); }
+                }
+            });
+            if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
+            if (failure.get() != null) return "ERR " + safe(failure.get());
+            return "POSE " + String.format(java.util.Locale.ROOT, "%.6f %.6f", yaw, pitch)
+                    + (mouseInstallFailed ? " WARN" : " APPLIED");
+        }
+        if (p.length == 1 && "CLEAR_PATH".equalsIgnoreCase(p[0])) {
+            cameraPath = null;
+            return "OK";
+        }
+'@
+$commands = $commands.TrimEnd([char]13, [char]10)
+$lookMarker = '        if (p.length == 3 && "LOOK".equalsIgnoreCase(p[0])) {'
+if (!$agent.Contains('if (p.length == 20 && "SEGMENT".equalsIgnoreCase(p[0]))')) {
+    if (!$agent.Contains($lookMarker)) { throw 'ReplayAgent LOOK command insertion point missing.' }
+    $agent = $agent.Replace($lookMarker, $commands + $nl + $lookMarker)
+}
+$releaseMarker = '            lastCameraCommandNanos = 0L;' + $nl + '            final Object mc = getMinecraft();'
+if (!$agent.Contains('            cameraPath = null;' + $nl + '            final Object mc = getMinecraft();')) {
+    if (!$agent.Contains($releaseMarker)) { throw 'ReplayAgent RELEASE insertion point missing.' }
+    $agent = $agent.Replace($releaseMarker, '            lastCameraCommandNanos = 0L;' + $nl + '            cameraPath = null;' + $nl + '            final Object mc = getMinecraft();')
+}
+$agent = $agent.Replace('ERR use PING, STATUS, STATE, LOOK yaw pitch, RELEASE', 'ERR use PING, STATUS, STATE, SEGMENT ..., FRAME sample, LOOK yaw pitch, CLEAR_PATH, RELEASE')
+[IO.File]::WriteAllText($agentPath, $agent, [Text.UTF8Encoding]::new($false))
+
+$pyPath = Join-Path $SourceRoot 'speed_telly_bridge.py'
+$py = [IO.File]::ReadAllText($pyPath) -replace "\r\n", $nl
+$oldLook = @'
+    def look(self, yaw, pitch):
+        response = self.command("LOOK %.6f %.6f" % (yaw, pitch))
+        if response.startswith("APPLIED_WARN"):
+            self.warning = response[len("APPLIED_WARN"):].strip()
+        elif response != "APPLIED":
+            raise RuntimeError("Camera Agent: " + response)
+'@
+$newMethods = @'
+    def begin_segment(self, total_samples, back_start, back_end, forward_start, forward_end,
+                      base_yaw, turn, start_pitch, middle_pitch, end_pitch, mix=1.0,
+                      centered=False, rhythm=0.0, time_bias=0.0, pitch_bow=0.0,
+                      flat_mode=False, flat_bend=3.0, speed_pitch_mode=False, pitch_bias=0.0):
+        values = (
+            int(total_samples), int(back_start), int(back_end), int(forward_start), int(forward_end),
+            float(base_yaw), float(turn), float(start_pitch), float(middle_pitch), float(end_pitch),
+            float(mix), 1 if centered else 0, float(rhythm), float(time_bias), float(pitch_bow),
+            1 if flat_mode else 0, float(flat_bend), 1 if speed_pitch_mode else 0, float(pitch_bias)
+        )
+        command = "SEGMENT " + " ".join(str(v) for v in values)
+        response = self.command(command)
+        if response != "SEGMENT_READY":
+            raise RuntimeError("Camera Agent segment setup: " + response)
+
+    def frame(self, sample):
+        response = self.command("FRAME %d" % max(0, int(sample)))
+        parts = response.split()
+        if len(parts) >= 4 and parts[0] == "POSE":
+            yaw, pitch = float(parts[1]), float(parts[2])
+            if parts[3] == "WARN": self.warning = "MouseHelper suppression warning"
+            return yaw, pitch
+        raise RuntimeError("Camera Agent frame: " + response)
+'@
+if (!$py.Contains('    def begin_segment(')) {
+    if (!$py.Contains($oldLook.TrimEnd([char]13, [char]10))) { throw 'Python CameraBridge.look insertion point missing.' }
+    $py = $py.Replace($oldLook.TrimEnd([char]13, [char]10), $oldLook.TrimEnd([char]13, [char]10) + $nl + $newMethods.TrimEnd([char]13, [char]10))
+}
+$oldMotion = @'
+        to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)
+
+        def yaw_at(t):
+            a = table_ease(to_back, (t - b0) / (b1 - b0)); r = table_ease(to_fwd, (t - f0) / (f1 - f0))
+            return turn * (a - r)
+        def pit_at(t):
+            down = ramp(t, max(0, b0 - .06 * dur), b1 + .02 * dur); up = ramp(t, f0, f1)
+            return p_start + (pp - p_start) * down + (p_end - pp) * up
+
+        self.press("sprint", True); t0 = time.perf_counter(); jump_off = t0 + rng.uniform(.055, .085)
+        if jump: self.press("jump", True)
+'@
+$newMotion = @'
+        # Use original Speed Telly camera path primitives in the in-game Java Agent.
+        total_samples = max(1, int(round(dur * 8000.0)))
+        bs, be = int(round(b0 * 8000.0)), int(round(b1 * 8000.0))
+        fs, fe = int(round(f0 * 8000.0)), int(round(f1 * 8000.0))
+        mix = rng.uniform(0.0, 2.0)
+        self.press("sprint", True)
+        t0 = time.perf_counter()
+        self.camera.begin_segment(total_samples, bs, be, fs, fe,
+                                  self.camera_base_yaw, turn, p_start, pp, p_end,
+                                  mix=mix, centered=(kind == "flat"),
+                                  rhythm=rng.uniform(-.025, .025), time_bias=0.0,
+                                  pitch_bow=0.0, flat_mode=(kind == "flat"),
+                                  flat_bend=rng.uniform(2.0, 5.0),
+                                  speed_pitch_mode=False, pitch_bias=0.0)
+        jump_off = t0 + rng.uniform(.055, .085)
+        if jump: self.press("jump", True)
+'@
+if (!$py.Contains('self.camera.begin_segment(')) {
+    $oldMotion = $oldMotion.TrimEnd([char]13, [char]10)
+    $newMotion = $newMotion.TrimEnd([char]13, [char]10)
+    if (!$py.Contains($oldMotion)) { throw 'Python Engine.segment legacy camera curve block was not found.' }
+    $py = $py.Replace($oldMotion, $newMotion)
+}
+$py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)))')
+$py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
+$py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            self.camera.frame(total_samples)')
+if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)))')) {
+    throw 'Python Engine.segment was not connected to the Java camera path.'
+}
+[IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
+Write-Host 'Connected the desktop controller to the original in-game camera path planner.'
