@@ -99,14 +99,6 @@ $agent = $agent.Replace('ERR use PING, STATUS, STATE, LOOK yaw pitch, RELEASE', 
 
 $pyPath = Join-Path $SourceRoot 'speed_telly_bridge.py'
 $py = [IO.File]::ReadAllText($pyPath) -replace "\r\n", $nl
-$oldLook = @'
-    def look(self, yaw, pitch):
-        response = self.command("LOOK %.6f %.6f" % (yaw, pitch))
-        if response.startswith("APPLIED_WARN"):
-            self.warning = response[len("APPLIED_WARN"):].strip()
-        elif response != "APPLIED":
-            raise RuntimeError("Camera Agent: " + response)
-'@
 $newMethods = @'
     def begin_segment(self, total_samples, back_start, back_end, forward_start, forward_end,
                       base_yaw, turn, start_pitch, middle_pitch, end_pitch, mix=1.0,
@@ -133,22 +125,11 @@ $newMethods = @'
         raise RuntimeError("Camera Agent frame: " + response)
 '@
 if (!$py.Contains('    def begin_segment(')) {
-    if (!$py.Contains($oldLook.TrimEnd([char]13, [char]10))) { throw 'Python CameraBridge.look insertion point missing.' }
-    $py = $py.Replace($oldLook.TrimEnd([char]13, [char]10), $oldLook.TrimEnd([char]13, [char]10) + $nl + $newMethods.TrimEnd([char]13, [char]10))
+    $lookAt = $py.IndexOf('    def look(self, yaw, pitch):')
+    $releaseAt = $py.IndexOf('    def release(self):', $lookAt)
+    if ($lookAt -lt 0 -or $releaseAt -lt 0) { throw 'Python camera method insertion range missing.' }
+    $py = $py.Insert($releaseAt, $newMethods.TrimEnd() + $nl + $nl)
 }
-$oldMotion = @'
-        to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)
-
-        def yaw_at(t):
-            a = table_ease(to_back, (t - b0) / (b1 - b0)); r = table_ease(to_fwd, (t - f0) / (f1 - f0))
-            return turn * (a - r)
-        def pit_at(t):
-            down = ramp(t, max(0, b0 - .06 * dur), b1 + .02 * dur); up = ramp(t, f0, f1)
-            return p_start + (pp - p_start) * down + (p_end - pp) * up
-
-        self.press("sprint", True); t0 = time.perf_counter(); jump_off = t0 + rng.uniform(.055, .085)
-        if jump: self.press("jump", True)
-'@
 $newMotion = @'
         # Use original Speed Telly camera path primitives in the in-game Java Agent.
         total_samples = max(1, int(round(dur * 8000.0)))
@@ -168,10 +149,12 @@ $newMotion = @'
         if jump: self.press("jump", True)
 '@
 if (!$py.Contains('self.camera.begin_segment(')) {
-    $oldMotion = $oldMotion.TrimEnd([char]13, [char]10)
-    $newMotion = $newMotion.TrimEnd([char]13, [char]10)
-    if (!$py.Contains($oldMotion)) { throw 'Python Engine.segment legacy camera curve block was not found.' }
-    $py = $py.Replace($oldMotion, $newMotion)
+    $startMotion = $py.IndexOf('        to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)')
+    $jumpMarker = '        if jump: self.press("jump", True)'
+    $jumpAt = $py.IndexOf($jumpMarker, $startMotion)
+    if ($startMotion -lt 0 -or $jumpAt -lt $startMotion) { throw 'Python Engine.segment camera curve block not found.' }
+    $endMotion = $jumpAt + $jumpMarker.Length
+    $py = $py.Substring(0, $startMotion) + $newMotion.TrimEnd() + $py.Substring($endMotion)
 }
 $py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)))')
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
