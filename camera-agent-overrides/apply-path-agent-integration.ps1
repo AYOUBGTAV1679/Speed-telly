@@ -53,6 +53,10 @@ $commands = @'
                     baseYaw, turn, startPitch, middlePitch, endPitch, mix, centered, rhythm,
                     timeBias, pitchBow, flatMode, flatBend, speedPitchMode, pitchBias);
             final Object aimMinecraft = requireMinecraft();
+            // Clear any previous segment immediately. Mark capture as attempted until
+            // the Minecraft-thread snapshot runs, so a failed lookup cannot learn a
+            // false face after the first camera frame has already moved the player.
+            BridgeAimRuntimeAdapter.begin(aimMinecraft, null, flatMode ? "FLAT" : "SPEED");
             final CountDownLatch aimCaptured = new CountDownLatch(1);
             schedule(aimMinecraft, new Runnable() {
                 @Override public void run() {
