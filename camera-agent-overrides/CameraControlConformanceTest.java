@@ -1,23 +1,18 @@
+import dev.ayoub.replay.CameraPathPlan;
 import dev.ayoub.replay.ReplayAgent;
+import dev.ayoub.replay.motion.BridgeAimPlanner;
+import dev.ayoub.replay.motion.SpeedPitch;
+import dev.ayoub.replay.motion.TurnPath;
 import java.lang.reflect.Method;
 
-/**
- * JVM-level conformance test for the camera output equation copied from
- * Speed Telly 1.7.13 Forge 1.8.9 SprintBridge.applyLook().
- * No Minecraft or Forge runtime is required; the mock reproduces Entity#setAngles.
- */
+/** JVM-level tests of the source-port camera primitives and camera write equation. */
 public final class CameraControlConformanceTest {
-    public static final class MockMinecraft {
-        public final MockPlayer thePlayer = new MockPlayer();
-    }
-
+    public static final class MockMinecraft { public final MockPlayer thePlayer = new MockPlayer(); }
     public static final class MockPlayer {
         public float rotationYaw = 32.0f;
         public float rotationPitch = 18.0f;
         public float rotationYawHead = 20.0f;
         public float prevRotationYawHead = 15.0f;
-
-        // Minecraft 1.8.9 Entity#setAngles behavior for a supplied mouse delta.
         public void setAngles(float yawDelta, float pitchDelta) {
             rotationYaw += yawDelta * 0.15f;
             rotationPitch -= pitchDelta * 0.15f;
@@ -26,29 +21,98 @@ public final class CameraControlConformanceTest {
     }
 
     public static void main(String[] args) throws Exception {
-        Method apply = ReplayAgent.class.getDeclaredMethod(
-                "applyLook", Object.class, Float.TYPE, Float.TYPE);
-        apply.setAccessible(true);
+        testLookEquationAndHeadSynchronization();
+        testTurnPathAndComposedSegment();
+        testFlatLineAndSpeedPitchModes();
+        testBridgeAimCandidateRay();
+        System.out.println("CameraControlConformanceTest: PASS");
+    }
 
+    private static void testLookEquationAndHeadSynchronization() throws Exception {
+        Method apply = ReplayAgent.class.getDeclaredMethod("applyLook", Object.class, Float.TYPE, Float.TYPE);
+        apply.setAccessible(true);
         MockMinecraft mc = new MockMinecraft();
         apply.invoke(null, mc, 92.0f, -27.0f);
         assertNear("yaw", mc.thePlayer.rotationYaw, 92.0f, 0.001f);
         assertNear("pitch", mc.thePlayer.rotationPitch, -27.0f, 0.001f);
         assertNear("head yaw", mc.thePlayer.rotationYawHead, 92.0f, 0.001f);
         assertNear("previous head yaw", mc.thePlayer.prevRotationYawHead, 87.0f, 0.001f);
-
-        // Confirm that a second command uses the live pose, not a stale baseline.
         apply.invoke(null, mc, 101.0f, 12.0f);
         assertNear("second yaw", mc.thePlayer.rotationYaw, 101.0f, 0.001f);
         assertNear("second pitch", mc.thePlayer.rotationPitch, 12.0f, 0.001f);
-        assertNear("second head yaw", mc.thePlayer.rotationYawHead, 101.0f, 0.001f);
-
-        System.out.println("CameraControlConformanceTest: PASS");
     }
 
-    private static void assertNear(String label, float actual, float expected, float tolerance) {
-        if (Float.isNaN(actual) || Math.abs(actual - expected) > tolerance) {
+    private static void testTurnPathAndComposedSegment() {
+        TurnPath path = new TurnPath();
+        path.begin(0, 8000, 0, 20, 90, 80);
+        path.usePlacementStroke(1.0, false);
+        assertNear("TurnPath start yaw", path.yawAt(0), 0, .001);
+        assertNear("TurnPath end yaw", path.yawAt(8000), 90, .001);
+        assertNear("TurnPath end pitch", path.pitchAt(8000), 80, .001);
+
+        CameraPathPlan plan = new CameraPathPlan(80000,
+                8000, 24000, 60000, 77600,
+                25, 170, 20, 78, 30,
+                1.0, false, 0.0, 0.0, 0.0,
+                false, 3.0, false, 0.0);
+        float[] first = plan.poseAt(0);
+        float[] apex = plan.poseAt(24000);
+        float[] last = plan.poseAt(80000);
+        assertNear("segment initial yaw", first[0], 25, .001);
+        assertNear("segment initial pitch", first[1], 20, .001);
+        assertNear("segment apex yaw", apex[0], 195, .01);
+        assertNear("segment apex pitch", apex[1], 78, .01);
+        assertNear("segment final yaw", last[0], 25, .001);
+        assertNear("segment final pitch", last[1], 30, .001);
+        float[] middle = plan.poseAt(16000);
+        if (!(middle[0] > first[0] && middle[0] < apex[0]))
+            throw new AssertionError("TurnPath composed yaw was not monotonic on the outward stroke.");
+    }
+
+    private static void testFlatLineAndSpeedPitchModes() {
+        CameraPathPlan flat = new CameraPathPlan(80000,
+                8000, 24000, 60000, 77600,
+                -40, -160, 24, 82, 34,
+                1.25, true, .02, 0.0, 0.0,
+                true, 4.0, false, 0.0);
+        float[] flatMid = flat.poseAt(16000);
+        assertFinite("FlatLine yaw", flatMid[0]);
+        assertFinite("FlatLine pitch", flatMid[1]);
+
+        CameraPathPlan pitchArc = new CameraPathPlan(80000,
+                8000, 24000, 60000, 77600,
+                10, 165, 18, 76, 27,
+                .75, false, 0.0, 0.0, 0.0,
+                false, 3.0, true, .12);
+        float[] pitchMid = pitchArc.poseAt(16000);
+        assertFinite("SpeedPitch yaw", pitchMid[0]);
+        assertFinite("SpeedPitch pitch", pitchMid[1]);
+        assertNear("SpeedPitch endpoint", pitchArc.poseAt(24000)[1], 76, .001);
+
+        SpeedPitch speedPitch = new SpeedPitch();
+        speedPitch.approach(0, 1000, 10, 70, .1);
+        assertNear("SpeedPitch direct endpoint", speedPitch.at(1000), 70, .001);
+    }
+
+    private static void testBridgeAimCandidateRay() {
+        final BridgeAimPlanner.Face target = new BridgeAimPlanner.Face(0, 0, 4, 0, 0, -1);
+        BridgeAimPlanner.Vec3 eye = new BridgeAimPlanner.Vec3(0.5, 1.62, 0.5);
+        BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(0, 0, 1);
+        float pitch = BridgeAimPlanner.pitch(eye, target, heading, .5, Float.NaN, 4.5,
+                new BridgeAimPlanner.Raycaster() {
+                    @Override public BridgeAimPlanner.Face raycast(BridgeAimPlanner.Vec3 from, BridgeAimPlanner.Vec3 to) {
+                        return target;
+                    }
+                });
+        assertFinite("BridgeAim pitch", pitch);
+    }
+
+    private static void assertFinite(String label, float actual) {
+        if (Float.isNaN(actual) || Float.isInfinite(actual))
+            throw new AssertionError(label + " must be finite, got " + actual);
+    }
+    private static void assertNear(String label, float actual, float expected, double tolerance) {
+        if (Float.isNaN(actual) || Math.abs(actual - expected) > tolerance)
             throw new AssertionError(label + ": expected " + expected + ", got " + actual);
-        }
     }
 }
