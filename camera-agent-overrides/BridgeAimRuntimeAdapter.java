@@ -46,9 +46,12 @@ public final class BridgeAimRuntimeAdapter {
                                                   String patternName, int index, int leadTicks) {
         if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)) return currentPitch;
         final BridgeAimPlanner.Pattern pattern = parsePattern(patternName);
-        if (pattern != activePattern || (index == 0 && previousIndex > 0)) {
+        if (pattern != activePattern) {
+            // The launch face is fixed at SEGMENT begin. Placement indices may wrap
+            // to zero without changing the original takeoff face.
             launchFace = null;
             activePattern = pattern;
+            previousIndex = -1;
         }
         previousIndex = Math.max(0, index);
         try {
