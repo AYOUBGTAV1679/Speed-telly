@@ -181,8 +181,12 @@ public final class CameraControlConformanceTest {
     }
 
     private static void testBridgeAimRuntimeAdapter() {
-        float adjusted = BridgeAimRuntimeAdapter.adjustPitch(new MockAimMinecraft(), new MockAimPlayer(), 0.0f, 12.0f, "SPEED", 0, 2);
+        MockAimMinecraft mc = new MockAimMinecraft();
+        MockAimPlayer player = new MockAimPlayer();
+        float adjusted = BridgeAimRuntimeAdapter.adjustPitch(mc, player, 0.0f, 12.0f, "SPEED", 0, 2);
         assertFinite("runtime BridgeAim pitch", adjusted);
+        float movementHeading = BridgeAimRuntimeAdapter.adjustPitch(mc, player, 0.0f, 12.0f, "SPEED", 1, 2, 90.0f);
+        assertFinite("movement-heading prediction", movementHeading);
         assertNear("BridgeAim fail-safe", BridgeAimRuntimeAdapter.adjustPitch(null, null, 0.0f, 12.0f, "SPEED", 0, 0), 12.0f, .001);
     }
 
@@ -203,6 +207,9 @@ public final class CameraControlConformanceTest {
         Object afterIndexReset = launch.get(null);
         if (captured != afterIndexReset)
             throw new AssertionError("A placement index wrap must not replace the captured takeoff face.");
+        BridgeAimRuntimeAdapter.adjustPitch(mc, player, 0.0f, 12.0f, "FLAT", 0, 1);
+        if (captured != launch.get(null))
+            throw new AssertionError("Changing the face pattern must retain the original BridgeAim anchor.");
         BridgeAimRuntimeAdapter.reset();
     }
 
