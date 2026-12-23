@@ -193,7 +193,7 @@ public final class CameraControlConformanceTest {
                     }
                 });
         assertFinite("top-face pitch with horizontal outward", topPitch);
-        if (!(topPitch < 0)) throw new AssertionError("top-face solver should use the ledge outward axis, not UP as its axis.");
+        if (!(topPitch > 0)) throw new AssertionError("top-face solver should produce positive downward pitch for a player above the block, while measuring horizontal run along the ledge outward axis.");
     }
 
     private static void assertFinite(String label, float actual) {
