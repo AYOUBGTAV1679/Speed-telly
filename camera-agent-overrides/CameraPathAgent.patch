@@ -8,6 +8,7 @@
      private static volatile String lastError = "";
 
      private ReplayAgent() { }
+ 
 @@ -135,6 +136,77 @@
              });
              if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR state-main-thread-timeout";
