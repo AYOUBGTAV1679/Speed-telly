@@ -139,7 +139,7 @@ public final class CameraControlConformanceTest {
     public static final class MockAimMinecraft { public final MockWorld theWorld = new MockWorld(); }
 
     private static void testBridgeAimRuntimeAdapter() {
-        float adjusted = BridgeAimRuntimeAdapter.adjustPitch(new MockAimMinecraft(), new MockAimPlayer(), 0.0f, 12.0f, "SPEED", 0);
+        float adjusted = BridgeAimRuntimeAdapter.adjustPitch(new MockAimMinecraft(), new MockAimPlayer(), 0.0f, 12.0f, "SPEED", 0, 2);
         assertFinite("runtime BridgeAim pitch", adjusted);
         assertNear("BridgeAim fail-safe", BridgeAimRuntimeAdapter.adjustPitch(null, null, 0.0f, 12.0f, "SPEED", 0), 12.0f, .001);
     }
