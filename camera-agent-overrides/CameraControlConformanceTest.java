@@ -141,7 +141,7 @@ public final class CameraControlConformanceTest {
     private static void testBridgeAimRuntimeAdapter() {
         float adjusted = BridgeAimRuntimeAdapter.adjustPitch(new MockAimMinecraft(), new MockAimPlayer(), 0.0f, 12.0f, "SPEED", 0, 2);
         assertFinite("runtime BridgeAim pitch", adjusted);
-        assertNear("BridgeAim fail-safe", BridgeAimRuntimeAdapter.adjustPitch(null, null, 0.0f, 12.0f, "SPEED", 0), 12.0f, .001);
+        assertNear("BridgeAim fail-safe", BridgeAimRuntimeAdapter.adjustPitch(null, null, 0.0f, 12.0f, "SPEED", 0, 0), 12.0f, .001);
     }
 
 
@@ -175,7 +175,7 @@ public final class CameraControlConformanceTest {
         BridgeAimPlanner.Vec3 predicted = BridgeAimPlanner.predictedAirEye(
                 new BridgeAimPlanner.Vec3(0,2,0), new BridgeAimPlanner.Vec3(0,0,0),
                 new BridgeAimPlanner.Vec3(0,0,0.1), 2, true, null);
-        assertNear("predicted eye z", (float)predicted.z, 0.291, .002);
+        assertNear("predicted eye z", (float)predicted.z, 0.291f, .002);
 
         boolean leaves = BridgeAimPlanner.wouldLeaveFooting(
                 new BridgeAimPlanner.Vec3(.5,1,-3.9), new BridgeAimPlanner.Vec3(0,0,-.2),
