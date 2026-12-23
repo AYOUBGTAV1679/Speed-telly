@@ -231,34 +231,46 @@ final class ObfClient {
     }
     static String watchResult() { return "RUNNING".equals(watchResult) || "NONE".equals(watchResult) ? "WATCH|" + watchResult : watchResult; }
 
-    /** Looks for a World-like "getBlockState(BlockPos)" on the client, purely by method shape. */
+    private static Method stateGetBlock, blockCube;
+    private static java.util.List<Method> cubeCandidates = new java.util.ArrayList<>();
+
+    /** Looks for the world by shape: a position in, a block state out, whose block has many boolean queries. */
     private static boolean findWorld() {
         if (worldGetBlock != null) return true;
         if (blockPosClass == null) return false;
         try {
-            Object game = self.get(null);
-            for (Field f : mc.getDeclaredFields()) {
-                Class<?> t = f.getType();
-                if (t.isPrimitive() || t.getName().startsWith("java.") || t == blockPosClass) continue;
-                for (Method m : t.getDeclaredMethods()) {
-                    Class<?>[] pt = m.getParameterTypes();
-                    if (pt.length == 1 && pt[0] == blockPosClass && m.getReturnType() != void.class && !m.getReturnType().isPrimitive()) {
-                        f.setAccessible(true); m.setAccessible(true);
-                        Object world = f.get(game);
-                        if (world == null) continue;
-                        Class<?> ret = m.getReturnType();
-                        Method fullCube = null;
-                        for (Method c : ret.getDeclaredMethods())
-                            if (c.getParameterTypes().length == 0 && c.getReturnType() == boolean.class) { fullCube = c; break; }
-                        if (fullCube == null) continue;
-                        fullCube.setAccessible(true);
-                        worldField = f; worldGetBlock = m; blockStateClass = ret; blockFullCube = fullCube;
-                        return true;
-                    }
-                }
-            }
+            WorldShape shape = WorldShape.pick(mc, blockPosClass);
+            if (shape == null) return false;
+            shape.world.setAccessible(true); shape.state.setAccessible(true); shape.block.setAccessible(true);
+            if (shape.world.get(self.get(null)) == null) return false;
+            worldField = shape.world; worldGetBlock = shape.state; stateGetBlock = shape.block;
+            blockStateClass = shape.state.getReturnType();
+            cubeCandidates = WorldShape.booleans(shape.blockClass);
+            for (Method c : cubeCandidates) c.setAccessible(true);
+            return true;
         } catch (Throwable ignored) { }
         return false;
+    }
+
+    private static boolean[] answers(Object world, int x, int y, int z) throws Exception {
+        Object state = query(world, x, y, z), block = state == null ? null : stateGetBlock.invoke(state);
+        boolean[] out = new boolean[cubeCandidates.size()];
+        for (int i = 0; i < out.length; i++) { try { out[i] = block != null && (Boolean) cubeCandidates.get(i).invoke(block); } catch (Throwable e) { out[i] = false; } }
+        return out;
+    }
+
+    /** Keep the boolean block query that is true for the floor and false for the feet and the sky above. */
+    static synchronized String calibrate(int x, int y, int z) {
+        try {
+            if (!findWorld()) return "CAL|?";
+            Object world = worldField.get(self.get(null));
+            boolean[] floor = answers(world, x, y, z), feet = answers(world, x, y + 1, z), sky = answers(world, x, y + 220, z);
+            Method pick = null; int survivors = 0;
+            for (int i = 0; i < floor.length; i++)
+                if (floor[i] && !feet[i] && !sky[i]) { survivors++; if (pick == null) pick = cubeCandidates.get(i); }
+            blockCube = pick;
+            return "CAL|" + (pick != null ? 1 : 0) + "|candidates=" + floor.length + "|survivors=" + survivors;
+        } catch (Throwable ex) { return "CAL|?"; }
     }
 
     /** Diagnostic only: reads one block state below the player's feet and one far above, by shape. Names only. */
@@ -273,12 +285,9 @@ final class ObfClient {
             if (posBase < 0) return "WORLDPROBE|found=1|no_position=1";
             int bx = (int) Math.floor(d[posBase + 3]), by = (int) Math.floor(d[posBase + 4]) - 1, bz = (int) Math.floor(d[posBase + 5]);
             Object world = worldField.get(game);
-            Object below = query(world, bx, by, bz), sky = query(world, bx, by + 220, bz);
-            boolean belowFull = below != null && (Boolean) blockFullCube.invoke(below);
-            boolean skyFull = sky != null && (Boolean) blockFullCube.invoke(sky);
+            String cal = calibrate(bx, by, bz);
             return "WORLDPROBE|found=1|world=" + worldField.getType().getName() + "|state=" + blockStateClass.getName()
-                    + "|below_full=" + bit(belowFull) + "|sky_full=" + bit(skyFull)
-                    + "|below_is_sky_instance=" + bit(below == sky) + "|below_class=" + (below == null ? "null" : below.getClass().getName());
+                    + "|block=" + stateGetBlock.getReturnType().getName() + "|" + cal.replace("CAL|", "calibrated=");
         } catch (Throwable ex) {
             return "WORLDPROBE|error=" + ex.getClass().getSimpleName() + ":" + ex.getMessage();
         }
@@ -297,8 +306,10 @@ final class ObfClient {
     static String solid(int x, int y, int z) {
         try {
             if (!findWorld()) return "SOLID|?";
+            if (blockCube == null) return "SOLID|?";
             Object world = worldField.get(self.get(null)), state = query(world, x, y, z);
-            return "SOLID|" + (state != null && (Boolean) blockFullCube.invoke(state) ? "1" : "0");
+            Object block = state == null ? null : stateGetBlock.invoke(state);
+            return "SOLID|" + (block != null && (Boolean) blockCube.invoke(block) ? "1" : "0");
         } catch (Throwable ex) { return "SOLID|?"; }
     }
 

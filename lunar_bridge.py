@@ -62,8 +62,8 @@ def snap_heading(yaw: float) -> int:
 
 
 class LunarBridge:
-    def __init__(self, frame, keys, look, heading, now=time.monotonic, log=lambda m: None, solid=None):
-        self.solid, self.world_ok = solid, None
+    def __init__(self, frame, keys, look, heading, now=time.monotonic, log=lambda m: None, solid=None, calibrate=None):
+        self.solid, self.calibrate, self.world_ok = solid, calibrate, None
         self.frame, self.keys, self.look = frame, keys, look
         self.heading = heading
         self.back = (heading + 180) % 360
@@ -217,7 +217,8 @@ class LunarBridge:
             if self.world_ok is None and self.solid:
                 # Trust block answers only if the floor reads solid and the sky reads empty.
                 x, z = math.floor(f["x"]), math.floor(f["z"])
-                self.world_ok = (self.solid(x, self.support_y, z) is True
+                self.world_ok = ((self.calibrate is None or self.calibrate(x, self.support_y, z))
+                                 and self.solid(x, self.support_y, z) is True
                                  and self.solid(x, self.support_y + 220, z) is False)
                 self.log("World reading: %s" % ("on" if self.world_ok else "off, using the pitch sweep"))
             facing = abs(wrap(self.heading - f["yaw"])) < 25

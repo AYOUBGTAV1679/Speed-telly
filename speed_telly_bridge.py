@@ -185,6 +185,10 @@ class CameraAgentClient:
         """Set the view angles inside the game (read-only clients, own world only)."""
         return self._request("AIM %.4f %.4f" % (yaw, pitch), 0.4)
 
+    def calibrate(self, x, y, z):
+        """Teach the agent which block query means solid: true at (x,y,z), false above."""
+        return self._request("CAL %d %d %d" % (x, y, z), 0.6).startswith("CAL|1")
+
     def solid(self, x, y, z):
         """True/False for a full block, None when the client cannot be asked."""
         return {"SOLID|1": True, "SOLID|0": False}.get(self._request("SOLID %d %d %d" % (x, y, z), 0.4))
@@ -418,7 +422,7 @@ def main():
                 raise RuntimeError("The game is not in focus with the mouse captured")
             heading = lunar_bridge.snap_heading(first["yaw"])
             messages.put(("LOG", "Heading %d deg. Go." % heading))
-            bridge = lunar_bridge.LunarBridge(client.frame, keys, client.aim, heading, solid=client.solid,
+            bridge = lunar_bridge.LunarBridge(client.frame, keys, client.aim, heading, solid=client.solid, calibrate=client.calibrate,
                                               log=lambda m: messages.put(("LOG", m)))
             while not bridge_stop.is_set() and bridge.step():
                 if game_input.emergency_key_down():
