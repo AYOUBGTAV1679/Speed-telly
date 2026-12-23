@@ -57,7 +57,7 @@ $commands = @'
             cameraOwned = true;
             return "SEGMENT_READY";
         }
-        if ((p.length == 2 || p.length == 4) && "FRAME".equalsIgnoreCase(p[0])) {
+        if ((p.length == 2 || p.length == 4 || p.length == 5) && "FRAME".equalsIgnoreCase(p[0])) {
             final CameraPathPlan plan = cameraPath;
             if (plan == null) return "ERR no-segment";
             final long sample = Long.parseLong(p[1]);
@@ -65,7 +65,8 @@ $commands = @'
             final float yaw = pose[0];
             final float pitch = pose[1];
             final String aimPattern = p.length == 4 ? p[2] : "DIRECT";
-            final int aimIndex = p.length == 4 ? Math.max(0, Integer.parseInt(p[3])) : 0;
+            final int aimIndex = p.length >= 4 ? Math.max(0, Integer.parseInt(p[3])) : 0;
+            final int aimLeadTicks = p.length == 5 ? Math.max(0, Math.min(4, Integer.parseInt(p[4]))) : 0;
             final Object mc = requireMinecraft();
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
@@ -82,7 +83,7 @@ $commands = @'
                             lastError = "Camera will work, but mouse suppression failed: " + safe(mouseError.getMessage());
                         }
                         applyLook(mc, yaw, pitch);
-                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex);
+                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks);
                         if (finite(aimedPitch) && Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
                         if (!mouseInstallFailed) lastError = "";
                     } catch (Throwable error) {
@@ -135,11 +136,11 @@ $newMethods = @'
         if response != "SEGMENT_READY":
             raise RuntimeError("Camera Agent segment setup: " + response)
 
-    def frame(self, sample, aim_mode="DIRECT", aim_index=0):
+    def frame(self, sample, aim_mode="DIRECT", aim_index=0, lead_ticks=0):
         mode = str(aim_mode).upper()
         if mode not in ("DIRECT", "FLAT", "FLAT_SPEED", "SPEED", "RECOVERY"):
             mode = "DIRECT"
-        response = self.command("FRAME %d %s %d" % (max(0, int(sample)), mode, max(0, int(aim_index))))
+        response = self.command("FRAME %d %s %d %d" % (max(0, int(sample)), mode, max(0, int(aim_index)), max(0, min(4, int(lead_ticks)))))
         parts = response.split()
         if len(parts) >= 4 and parts[0] == "POSE":
             yaw, pitch = float(parts[1]), float(parts[2])
@@ -179,10 +180,11 @@ if (!$py.Contains('self.camera.begin_segment(')) {
     $endMotion = $jumpAt + $jumpMarker.Length
     $py = $py.Substring(0, $startMotion) + $newMotion.TrimEnd() + $py.Substring($endMotion)
 }
-$py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), "FLAT" if kind == "flat" else "SPEED", clicks)')
+$py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '            lead_ticks = max(0, min(4, int(max(0.0, nxt - now) * 20.0 + 0.999)))
+            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), "FLAT" if kind == "flat" else "SPEED", clicks, lead_ticks)')
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
-$py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            self.camera.frame(total_samples, "FLAT" if kind == "flat" else "SPEED", clicks)')
-if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), "FLAT" if kind == "flat" else "SPEED", clicks)')) {
+$py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            self.camera.frame(total_samples, "FLAT" if kind == "flat" else "SPEED", clicks, 0)')
+if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), "FLAT" if kind == "flat" else "SPEED", clicks, lead_ticks)')) {
     throw 'Python Engine.segment was not connected to the Java camera path and per-placement aim index.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
