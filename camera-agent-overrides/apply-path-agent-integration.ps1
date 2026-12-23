@@ -6,6 +6,9 @@ $agentPath = Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/ReplayAgent.java'
 $cameraPlanSource = Join-Path $PSScriptRoot 'CameraPathPlan.java'
 if (!(Test-Path $cameraPlanSource)) { throw "Missing camera path planner: $cameraPlanSource" }
 Copy-Item $cameraPlanSource (Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/CameraPathPlan.java') -Force
+$aimAdapterSource = Join-Path $PSScriptRoot 'BridgeAimRuntimeAdapter.java'
+if (!(Test-Path $aimAdapterSource)) { throw "Missing BridgeAim runtime adapter: $aimAdapterSource" }
+Copy-Item $aimAdapterSource (Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/BridgeAimRuntimeAdapter.java') -Force
 $motionSource = Join-Path $PSScriptRoot 'motion'
 $motionTarget = Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/motion'
 New-Item -ItemType Directory -Path $motionTarget -Force | Out-Null
@@ -76,6 +79,8 @@ $commands = @'
                             lastError = "Camera will work, but mouse suppression failed: " + safe(mouseError.getMessage());
                         }
                         applyLook(mc, yaw, pitch);
+                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch);
+                        if (finite(aimedPitch) && Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
                         if (!mouseInstallFailed) lastError = "";
                     } catch (Throwable error) {
                         String message = error.getClass().getSimpleName() + ": " + safe(error.getMessage());
@@ -178,7 +183,7 @@ if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.f
 $readmePath = Join-Path $SourceRoot 'README-AR.txt'
 $readme = [IO.File]::ReadAllText($readmePath) -replace "\r\n", $nl
 $oldPortNote = 'النقل يخص طبقة التحكم الفعلية بالكاميرا وإيقاف مدخل الماوس المتعارض. لم أنقل مخطط المود الكامل مثل TurnPath وBridgeAim وقرارات التصويب المعتمدة على هندسة العالم؛ منحنيات وتوقيتات برنامج Bridge تبقى كما هي.'
-$newPortNote = 'تم نقل واستخدام TurnPath وFlatLine وSpeedPitch داخل Java Camera Agent، وأصبح Agent يحسب مسار yaw/pitch الأصلي لكل عينة زمنية ثم يطبقه داخل خيط Minecraft. تم تضمين BridgeAimPlanner واختبار هندسة اختيار وجه البلوك؛ لكن اختيار الهدف الكامل المعتمد على حالة العالم والفيزياء داخل SprintBridge الأصلي لم يُنقل بالكامل. يحافظ البرنامج على جدولة الحركة والنقرات الموجودة فيه.'
+$newPortNote = 'تم نقل واستخدام TurnPath وFlatLine وSpeedPitch داخل Java Camera Agent، وأصبح Agent يحسب مسار yaw/pitch الأصلي لكل عينة زمنية ثم يطبقه داخل خيط Minecraft. تم ربط BridgeAimPlanner بمحوّل Minecraft انعكاسي: يأخذ وجه البلوك الذي يصيبه شعاع اللاعب حالياً ثم يتحقق من زوايا pitch المرشحة باستعمال World.rayTraceBlocks. اختيار الهدف المستقبلي الكامل المعتمد على محاكاة حركة اللاعب والبلوكات داخل SprintBridge الأصلي لم يُنقل بالكامل. يحافظ البرنامج على جدولة الحركة والنقرات الموجودة فيه.'
 if ($readme.Contains($oldPortNote)) { $readme = $readme.Replace($oldPortNote, $newPortNote) }
 $oldTest = '- اختبار Java Agent القياسي على Mock Minecraft JVM: PASS.' + $nl + '- اختبار معادلة setAngles ومزامنة yaw-head على JVM تجريبية: PASS.'
 $newTest = '- اختبار Java Agent على Mock Minecraft JVM: PASS.' + $nl + '- اختبارات TurnPath وFlatLine وSpeedPitch وBridgeAimPlanner: PASS.' + $nl + '- اختبار معادلة setAngles ومزامنة yaw-head: PASS.'
