@@ -118,7 +118,7 @@ public final class BridgeAimRuntimeAdapter {
     }
 
     /** Mirrors SprintBridge.aimNextBlock()'s default capLast=false contact order. */
-    static int speedPlacementFaceIndex(int placementIndex) {
+    public static int speedPlacementFaceIndex(int placementIndex) {
         switch (placementIndex) {
             case 0: return 0;
             case 1: return 1;
