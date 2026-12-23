@@ -1,4 +1,5 @@
 import dev.ayoub.replay.CameraPathPlan;
+import dev.ayoub.replay.BridgeAimRuntimeAdapter;
 import dev.ayoub.replay.ReplayAgent;
 import dev.ayoub.replay.motion.BridgeAimPlanner;
 import dev.ayoub.replay.motion.SpeedPitch;
@@ -25,6 +26,7 @@ public final class CameraControlConformanceTest {
         testTurnPathAndComposedSegment();
         testFlatLineAndSpeedPitchModes();
         testBridgeAimCandidateRay();
+        testBridgeAimRuntimeAdapter();
         System.out.println("CameraControlConformanceTest: PASS");
     }
 
@@ -105,6 +107,40 @@ public final class CameraControlConformanceTest {
                     }
                 });
         assertFinite("BridgeAim pitch", pitch);
+    }
+
+
+    public static final class MockVec3 {
+        public final double xCoord, yCoord, zCoord;
+        public MockVec3(double x, double y, double z) { xCoord=x; yCoord=y; zCoord=z; }
+    }
+    public static final class MockPos {
+        public int getX() { return 0; }
+        public int getY() { return 0; }
+        public int getZ() { return 4; }
+    }
+    public static final class MockSide {
+        public int getFrontOffsetX() { return 0; }
+        public int getFrontOffsetY() { return 0; }
+        public int getFrontOffsetZ() { return -1; }
+    }
+    public static final class MockHit {
+        public final MockPos blockPos = new MockPos();
+        public final MockSide sideHit = new MockSide();
+    }
+    public static final class MockWorld {
+        public MockHit rayTraceBlocks(MockVec3 start, MockVec3 end, boolean a, boolean b, boolean c) { return new MockHit(); }
+    }
+    public static final class MockAimPlayer {
+        public MockHit rayTrace(double reach, float partialTicks) { return new MockHit(); }
+        public MockVec3 getPositionEyes(float partialTicks) { return new MockVec3(.5, 1.62, .5); }
+    }
+    public static final class MockAimMinecraft { public final MockWorld theWorld = new MockWorld(); }
+
+    private static void testBridgeAimRuntimeAdapter() {
+        float adjusted = BridgeAimRuntimeAdapter.adjustPitch(new MockAimMinecraft(), new MockAimPlayer(), 0.0f, 12.0f);
+        assertFinite("runtime BridgeAim pitch", adjusted);
+        assertNear("BridgeAim fail-safe", BridgeAimRuntimeAdapter.adjustPitch(null, null, 0.0f, 12.0f), 12.0f, .001);
     }
 
     private static void assertFinite(String label, float actual) {
