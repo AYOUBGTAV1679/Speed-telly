@@ -238,6 +238,15 @@ public final class CameraControlConformanceTest {
         assertNear("speed placement contact 3 uses cap face", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(3), 4, .001);
         assertNear("speed placement contact 4 uses side face", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(4), 3, .001);
         assertNear("speed placement overflow", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(5), -1, .001);
+        assertNear("capLast contact 3 stays face 3", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(3, true), 3, .001);
+        assertNear("capLast contact 4 stays face 4", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(4, true), 4, .001);
+        assertNear("default contact 3 swaps to face 4", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(3, false), 4, .001);
+        BridgeAimPlanner.Face recoveryRise2 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.RECOVERY, 2, 2);
+        assertNear("recovery rise2 second horizontal face y", recoveryRise2.y, 1, .001);
+        assertNear("recovery rise2 second horizontal face z", recoveryRise2.z, 1, .001);
+        BridgeAimPlanner.Face recoveryRise3 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.RECOVERY, 3, 3);
+        assertNear("recovery rise3 top face y", recoveryRise3.y, 0, .001);
+        assertNear("recovery rise3 top face z", recoveryRise3.z, 3, .001);
         BridgeAimPlanner.Face speed3 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.SPEED, 3, 1);
         assertNear("speedFace[3].x", speed3.x, 0, .001);
         assertNear("speedFace[3].y", speed3.y, 1, .001);
