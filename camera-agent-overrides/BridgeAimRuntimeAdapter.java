@@ -24,6 +24,23 @@ public final class BridgeAimRuntimeAdapter {
         previousIndex = -1;
     }
 
+    /**
+     * Capture the original Minecraft crosshair face before the desktop path starts
+     * writing camera angles. This mirrors SprintBridge.aimAtTakeoffFace(), which
+     * stores the takeoff block and face once instead of re-learning them mid-turn.
+     */
+    public static synchronized void begin(Object minecraft, Object player, String patternName) {
+        reset();
+        activePattern = parsePattern(patternName);
+        if (minecraft == null || player == null) return;
+        try {
+            BridgeAimPlanner.Face face = faceFromHit(playerRayTrace(player, DEFAULT_REACH));
+            if (horizontal(face)) launchFace = face;
+        } catch (Throwable ignored) {
+            // The first FRAME may retry capture if the mapping surface is unavailable here.
+        }
+    }
+
     public static synchronized float adjustPitch(final Object minecraft, final Object player,
                                                   final float yaw, final float currentPitch,
                                                   String patternName, int index, int leadTicks) {
