@@ -1,0 +1,63 @@
+package dev.ayoub.replay;
+
+import dev.ayoub.replay.motion.FlatLine;
+import dev.ayoub.replay.motion.SpeedPitch;
+import dev.ayoub.replay.motion.TurnPath;
+
+/** Composes the original Speed Telly camera trajectories on its 8,000-sample/sec clock. */
+public final class CameraPathPlan {
+    public static final int SAMPLES_PER_SECOND = TurnPath.SAMPLES_PER_TICK * 20;
+    private final TurnPath back = new TurnPath();
+    private final TurnPath forward = new TurnPath();
+    private final SpeedPitch backPitch = new SpeedPitch();
+    private final SpeedPitch forwardPitch = new SpeedPitch();
+    private final FlatLine flatLine;
+    private final boolean useFlatLine, useSpeedPitch;
+    private final long backStart, backEnd, forwardStart, forwardEnd, totalSamples;
+    private final float baseYaw, turn, startPitch, middlePitch, endPitch;
+
+    public CameraPathPlan(long totalSamples,long backStart,long backEnd,long forwardStart,long forwardEnd,
+            float baseYaw,float turn,float startPitch,float middlePitch,float endPitch,
+            double mix,boolean centered,double rhythm,double timeBias,double pitchBow,
+            boolean flatLineMode,double flatBend,boolean speedPitchMode,double pitchBias) {
+        this.totalSamples=Math.max(1L,totalSamples);
+        this.backStart=clamp(backStart,0,this.totalSamples);
+        this.backEnd=clamp(backEnd,this.backStart+1,this.totalSamples);
+        this.forwardStart=clamp(forwardStart,this.backEnd,this.totalSamples-1);
+        this.forwardEnd=clamp(forwardEnd,this.forwardStart+1,this.totalSamples);
+        this.baseYaw=baseYaw;this.turn=turn;
+        this.startPitch=clampPitch(startPitch);this.middlePitch=clampPitch(middlePitch);this.endPitch=clampPitch(endPitch);
+        this.useFlatLine=flatLineMode;this.useSpeedPitch=speedPitchMode;
+        int backDuration=(int)Math.max(1L,this.backEnd-this.backStart);
+        back.begin(this.backStart,backDuration,baseYaw,this.startPitch,baseYaw+turn,this.middlePitch,0.0,.65,pitchBow);
+        back.usePlacementStroke(mix,centered);back.setRhythm(rhythm);back.setTimeBias(timeBias);
+        int forwardDuration=(int)Math.max(1L,this.forwardEnd-this.forwardStart);
+        forward.begin(this.forwardStart,forwardDuration,baseYaw+turn,this.middlePitch,baseYaw,this.endPitch,0.0,.65,pitchBow);
+        forward.useReferenceStroke(false,mix,true);forward.setRhythm(rhythm);forward.setTimeBias(timeBias);
+        if(flatLineMode){
+            FlatLine.Arc arc=new FlatLine.Arc(baseYaw,this.startPitch,baseYaw+turn,flatBend,false);
+            flatLine=new FlatLine(this.backStart,backDuration,arc,this.startPitch,this.middlePitch,0.0f);
+        }else flatLine=null;
+        if(speedPitchMode){
+            backPitch.approach(this.backStart,this.backEnd,this.startPitch,this.middlePitch,pitchBias);
+            forwardPitch.approach(this.forwardStart,this.forwardEnd,this.middlePitch,this.endPitch,-pitchBias*.5);
+        }
+    }
+    public float[] poseAt(long rawSample){
+        long sample=clamp(rawSample,0,totalSamples);
+        if(sample<backStart)return new float[]{baseYaw,startPitch};
+        if(sample<=backEnd){
+            float p=useSpeedPitch?backPitch.at(sample):(useFlatLine?flatLine.pitch(sample):back.pitchAt(sample));
+            float y=useFlatLine?flatLine.yaw(p):back.yawAt(sample);
+            return new float[]{y,clampPitch(p)};
+        }
+        if(sample<forwardStart)return new float[]{baseYaw+turn,middlePitch};
+        if(sample<=forwardEnd){
+            float p=useSpeedPitch?forwardPitch.at(sample):forward.pitchAt(sample);
+            return new float[]{forward.yawAt(sample),clampPitch(p)};
+        }
+        return new float[]{baseYaw,endPitch};
+    }
+    private static long clamp(long v,long lo,long hi){if(hi<lo)return lo;return Math.max(lo,Math.min(hi,v));}
+    private static float clampPitch(float p){if(Float.isNaN(p)||Float.isInfinite(p))return 0;return Math.max(-90,Math.min(90,p));}
+}
