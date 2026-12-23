@@ -158,8 +158,10 @@ $newMethods = @'
         mode = str(aim_mode).upper()
         if mode not in ("DIRECT", "FLAT", "FLAT_SPEED", "SPEED", "RECOVERY"):
             mode = "DIRECT"
-        motion_yaw = float(movement_yaw) if movement_yaw is not None else 0.0
-        response = self.command("FRAME %d %s %d %d %.6f" % (max(0, int(sample)), mode, max(0, int(aim_index)), max(0, min(4, int(lead_ticks))), motion_yaw))
+        command = "FRAME %d %s %d %d" % (max(0, int(sample)), mode, max(0, int(aim_index)), max(0, min(4, int(lead_ticks))))
+        if movement_yaw is not None:
+            command += " %.6f" % float(movement_yaw)
+        response = self.command(command)
         parts = response.split()
         if len(parts) >= 4 and parts[0] == "POSE":
             yaw, pitch = float(parts[1]), float(parts[2])
