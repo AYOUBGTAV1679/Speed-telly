@@ -47,7 +47,15 @@ public final class BridgeAimRuntimeAdapter {
     public static synchronized float adjustPitch(final Object minecraft, final Object player,
                                                   final float yaw, final float currentPitch,
                                                   String patternName, int index, int leadTicks) {
-        if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)) return currentPitch;
+        return adjustPitch(minecraft, player, yaw, currentPitch, patternName, index, leadTicks, yaw);
+    }
+
+    public static synchronized float adjustPitch(final Object minecraft, final Object player,
+                                                  final float yaw, final float currentPitch,
+                                                  String patternName, int index, int leadTicks,
+                                                  float movementYaw) {
+        if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)
+                || !finite(movementYaw)) return currentPitch;
         final BridgeAimPlanner.Pattern pattern = parsePattern(patternName);
         if (pattern != activePattern) {
             // The launch face is fixed at SEGMENT begin. Placement indices may wrap
@@ -78,13 +86,16 @@ public final class BridgeAimRuntimeAdapter {
             if (eyeObject == null) return currentPitch;
             final BridgeAimPlanner.Vec3 currentEye = vector(eyeObject);
             final BridgeAimPlanner.Vec3 velocity = entityVelocity(player);
-            double radians = Math.toRadians(yaw);
+            // Keep the live view heading for ray tests, but extrapolate movement
+            // with the segment's placement heading as SprintBridge.predictedAirEye does.
+            double movementRadians = Math.toRadians(movementYaw);
+            double viewRadians = Math.toRadians(yaw);
             final BridgeAimPlanner.Vec3 acceleration = new BridgeAimPlanner.Vec3(
-                    Math.sin(radians) * .0196, 0.0, -Math.cos(radians) * .0196);
+                    Math.sin(movementRadians) * .0196, 0.0, -Math.cos(movementRadians) * .0196);
             final BridgeAimPlanner.Vec3 eye = BridgeAimPlanner.predictedAirEye(
                     currentEye, velocity, acceleration, Math.max(0, Math.min(4, leadTicks)), true, null);
             final BridgeAimPlanner.Vec3 outward = new BridgeAimPlanner.Vec3(launchFace.sx, 0, launchFace.sz);
-            final BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(-Math.sin(radians), 0, Math.cos(radians));
+            final BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(-Math.sin(viewRadians), 0, Math.cos(viewRadians));
             float candidate = BridgeAimPlanner.pitch(eye, target, outward, heading, .5,
                     currentPitch, reach, new BridgeAimPlanner.Raycaster() {
                 @Override public BridgeAimPlanner.Face raycast(BridgeAimPlanner.Vec3 start,
