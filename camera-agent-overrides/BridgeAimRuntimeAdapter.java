@@ -26,7 +26,7 @@ public final class BridgeAimRuntimeAdapter {
 
     public static synchronized float adjustPitch(final Object minecraft, final Object player,
                                                   final float yaw, final float currentPitch,
-                                                  String patternName, int index) {
+                                                  String patternName, int index, int leadTicks) {
         if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)) return currentPitch;
         final BridgeAimPlanner.Pattern pattern = parsePattern(patternName);
         if (pattern != activePattern || (index == 0 && previousIndex > 0)) {
@@ -49,9 +49,14 @@ public final class BridgeAimRuntimeAdapter {
 
             Object eyeObject = playerEye(player);
             if (eyeObject == null) return currentPitch;
-            final BridgeAimPlanner.Vec3 eye = vector(eyeObject);
-            final BridgeAimPlanner.Vec3 outward = new BridgeAimPlanner.Vec3(launchFace.sx, 0, launchFace.sz);
+            final BridgeAimPlanner.Vec3 currentEye = vector(eyeObject);
+            final BridgeAimPlanner.Vec3 velocity = entityVelocity(player);
             double radians = Math.toRadians(yaw);
+            final BridgeAimPlanner.Vec3 acceleration = new BridgeAimPlanner.Vec3(
+                    Math.sin(radians) * .0196, 0.0, -Math.cos(radians) * .0196);
+            final BridgeAimPlanner.Vec3 eye = BridgeAimPlanner.predictedAirEye(
+                    currentEye, velocity, acceleration, Math.max(0, Math.min(4, leadTicks)), true, null);
+            final BridgeAimPlanner.Vec3 outward = new BridgeAimPlanner.Vec3(launchFace.sx, 0, launchFace.sz);
             final BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(-Math.sin(radians), 0, Math.cos(radians));
             float candidate = BridgeAimPlanner.pitch(eye, target, outward, heading, .5,
                     currentPitch, interactionRange(player), new BridgeAimPlanner.Raycaster() {
@@ -87,6 +92,18 @@ public final class BridgeAimRuntimeAdapter {
             if (value instanceof Number) return Math.max(1.0, ((Number)value).doubleValue());
         } catch (Throwable ignored) { }
         return DEFAULT_REACH;
+    }
+
+
+    private static BridgeAimPlanner.Vec3 entityVelocity(Object player) {
+        try {
+            return new BridgeAimPlanner.Vec3(
+                    component(player,new String[]{"motionX","field_70159_w"}),
+                    component(player,new String[]{"motionY","field_70181_x"}),
+                    component(player,new String[]{"motionZ","field_70179_y"}));
+        } catch (Throwable ignored) {
+            return new BridgeAimPlanner.Vec3(0,0,0);
+        }
     }
 
     private static Object playerRayTrace(Object player, double reach) throws Exception {
