@@ -76,6 +76,11 @@ jobs:
           Get-ChildItem $root -Directory -Filter '__pycache__' -Recurse | Remove-Item -Recurse -Force
           "SOURCE_ROOT=$root" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Apply source-verified camera control port
+        shell: pwsh
+        run: |
+          & "$env:GITHUB_WORKSPACE/camera-agent-overrides/apply-camera-port.ps1" -SourceRoot $env:SOURCE_ROOT
+
       - name: Python syntax and camera-port tests
         shell: pwsh
         run: |
