@@ -1,0 +1,3 @@
+Camera motion core provenance
+=============================
+TurnPath, FlatLine, SpeedPitch, AimRandom, BridgeCycle, ClickCadence and TurnKeys are adapted from the user-provided Speed Telly 1.7.13 Forge 1.8.9 source. BridgeAimPlanner is a dependency-free adapter of BridgeAim's face-targeting geometry. Copyright and license remain with the original authors/contributors; these derived files are governed by the upstream GPL-3.0 license. Include the original LICENSE and NOTICE with redistributions. CameraPathPlan is a SpeedTellyBridge adapter around those primitives.
