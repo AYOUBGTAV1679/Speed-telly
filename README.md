@@ -1,42 +1,33 @@
 # SpeedTellyBridge
 
-Windows playback controller plus a separate Forge 1.8.9 in-game recorder.
+A Windows controller for the existing Speed Telly movement workflow. Camera output is applied inside Minecraft through a Java Attach Agent; the application does not move the Windows mouse to rotate the in-game view.
 
-## Recommended workflow: record in Minecraft
+## Camera control port
 
-1. Install the **SpeedTelly Recorder** Forge 1.8.9 mod from `recorder-mod/`.
-2. Launch Minecraft 1.8.9 with Forge.
-3. Press **R** once in-game to start recording. A red `RECORDING` indicator appears.
-4. Press **R** again to stop and save a compressed `.stbr` file under `.minecraft/speedtelly-recordings/`.
-5. Open SpeedTellyBridge on Windows and choose **استيراد تسجيل المود .stbr**.
-6. Hold **B** to replay; release **B** to stop. The Windows app sends the command to the in-game mod over localhost; the mod moves the Minecraft camera directly from recorded yaw/pitch and drives the game key bindings.
+The camera output layer was checked against the supplied **Speed Telly 1.7.13 Forge 1.8.9** source:
 
-The recorder captures per-tick yaw/pitch, movement/jump/sprint/sneak state transitions, mouse button transitions, interaction annotations, and event timing. Playback is executed inside Minecraft, not through Windows mouse injection, so Raw Input clients no longer depend on synthetic desktop mouse movement.
+- The target yaw/pitch is applied with the same `Entity#setAngles` conversion used by `SprintBridge.applyLook()`.
+- `rotationYawHead` and `prevRotationYawHead` are synchronized using the original method's logic.
+- While the Bridge owns the camera, a `MouseHelper` wrapper delegates the original mouse method and then drains `deltaX/deltaY`, matching the purpose of `SpeedTellyForge.ControlledMouse.mouseXYChange()`.
+- On stop, the original mouse helper is restored. The wrapper is rechecked during camera updates so a replacement by another client component can be wrapped again.
 
-## Components
+## What remains unchanged
 
-- `recorder-mod/`: client-only Forge 1.8.9 recorder. It records only; it does not automate gameplay.
-- `speed_telly_bridge.py`: Windows import/controller app. It sends START/STOP commands to the Forge mod on `127.0.0.1:47621`; it no longer injects mouse movement for playback.
-- `.github/workflows/recorder-build.yml`: CI build for the Forge recorder JAR.
+The Windows Bridge remains responsible for its existing movement schedule, curves, timing, key states, and B/V/N controls. The camera port changes the output mechanism only; it does not replace the Bridge's movement planner with the mod's full world-aware `TurnPath`/`BridgeAim` planning system.
 
-## Important limitations
+## Requirements and verification
 
-Playback applies the recorded yaw/pitch directly to the local Minecraft player each client tick. The Forge 1.8.9 mod must be loaded for playback; this has not been verified in Lunar Client. Validate in a safe singleplayer world first.
+- Windows 10/11 x64.
+- Minecraft 1.8.9 with a compatible Forge client runtime.
+- A Java runtime with Attach API support for the attach helper (JDK 8 with `tools.jar`, or a supported newer JDK).
+- The game and controller must run under the same Windows user. Keep Minecraft focused during playback.
 
-State samples (`s`) drive camera playback; keyboard (`k`) and mouse-button (`b`) transitions are applied through Minecraft key bindings. Interaction annotations (`a`) and relative mouse deltas (`m`) are retained as metadata; `m` is not injected into Windows.
+Automated source-level tests and Windows packaging run in GitHub Actions. A successful CI build is not a substitute for an in-game test; Lunar Client runtime behavior must be verified separately.
 
-## Build
+## Build and downloads
 
-Windows app:
-```powershell
-py -3 speed_telly_bridge.py
-```
+The Windows EXE and support JARs are produced by the **SpeedTellyBridge Camera Agent - Windows EXE** workflow on the `feature/bridge-camera-agent-build` branch.
 
-Forge recorder: use Java 8 and Gradle 2.14.1 from `recorder-mod/`:
-```powershell
-gradle build
-```
+## License
 
-The JAR is written to `recorder-mod/build/libs/`.
-
-Based on Speed Telly by DanielAtias (GPL-3.0). See `NOTICE.txt`.
+Based on Speed Telly by DanielAtias. See the included GPL-3.0 license and notices.
