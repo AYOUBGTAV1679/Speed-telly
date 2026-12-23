@@ -81,11 +81,10 @@ public final class BridgeAimPlanner {
     }
 
     /** Port of BridgeAim.wouldLeaveFooting() using a player-state snapshot. */
-    public static boolean wouldLeaveFooting(Vec3 position,Vec3 velocity,double width,int ledgeY,
+    public static boolean wouldLeaveFooting(Vec3 position,Vec3 velocity,double width,Vec3 ledgeCenter,
                                             int ticksToFloor,Vec3 outward) {
-        if(position==null||velocity==null||outward==null||ticksToFloor<2||ticksToFloor>3)return false;
-        Vec3 center=new Vec3(0.5,ledgeY+0.5,0.5);
-        double edge=position.subtract(center).dot(outward)-CLASSIC_FRONT_EDGE;
+        if(position==null||velocity==null||ledgeCenter==null||outward==null||ticksToFloor<2||ticksToFloor>3)return false;
+        double edge=position.subtract(ledgeCenter).dot(outward)-CLASSIC_FRONT_EDGE;
         double speed=velocity.dot(outward);
         for(int t=1;t<ticksToFloor;t++){
             speed+=.0196;
