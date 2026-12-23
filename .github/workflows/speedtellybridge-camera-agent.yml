@@ -84,6 +84,18 @@ jobs:
           python "$env:SOURCE_ROOT/tests/test_camera_port.py"
           if ($LASTEXITCODE -ne 0) { throw 'Camera-port tests failed.' }
 
+      - name: Correct Windows build script paths
+        shell: pwsh
+        run: |
+          $buildScript = Join-Path $env:SOURCE_ROOT 'Build-Windows.bat'
+          $contents = [IO.File]::ReadAllText($buildScript)
+          $contents = $contents.Replace('where py >nul 2>nul
+          if %errorlevel%==0 (set "PY=py -3") else (set "PY=python")', 'set "PY=python"')
+          $old = '--specpath build --add-data'
+          if (!$contents.Contains($old)) { throw "Expected PyInstaller spec path was not found." }
+          $contents = $contents.Replace($old, '--specpath . --add-data')
+          [IO.File]::WriteAllText($buildScript, $contents, [Text.Encoding]::ASCII)
+
       - name: Build Java Agent and Windows EXE
         shell: cmd
         run: |
