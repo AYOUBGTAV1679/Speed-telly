@@ -265,8 +265,16 @@ public final class BridgeAimRuntimeAdapter {
     public static synchronized float[] openingAim(Object minecraft, Object player,
                                                    float backYaw, double preferredHeight,
                                                    double openingLift, int ticksAhead, boolean live) {
+        return openingAim(minecraft,player,backYaw,preferredHeight,openingLift,ticksAhead,.5,live);
+    }
+
+    public static synchronized float[] openingAim(Object minecraft, Object player,
+                                                   float backYaw, double preferredHeight,
+                                                   double openingLift, int ticksAhead,
+                                                   double cornerHeight, boolean live) {
         if (minecraft == null || player == null || launchFace == null || !horizontal(launchFace)
-                || !finite((float)openingLift) || ticksAhead < 0 || ticksAhead > 40)
+                || !finite((float)openingLift) || !finite((float)cornerHeight)
+                || ticksAhead < 0 || ticksAhead > 40)
             return null;
         try {
             Object world = readField(minecraft, new String[]{"theWorld", "field_71441_e"});
@@ -323,8 +331,13 @@ public final class BridgeAimRuntimeAdapter {
             BridgeAimPlanner.Vec3 contact = vector(hitVector);
             double highY = contact.y + openingLift;
             double dx = contact.x - eye.x, dz = contact.z - eye.z;
-            float raisedPitch = (float)Math.toDegrees(Math.atan2(-(highY-eye.y),Math.sqrt(dx*dx+dz*dz)));
-            return finite(raisedPitch) ? new float[]{aim.yaw, raisedPitch} : null;
+            double horizontal=Math.sqrt(dx*dx+dz*dz);
+            float raisedPitch = (float)Math.toDegrees(Math.atan2(-(highY-eye.y),horizontal));
+            double topPitch=Math.toDegrees(Math.atan2(-((highY-eye.y)+1.75-openingLift),horizontal));
+            double cornerRadius=Math.min(2.3+2.0*cornerHeight,Math.max(0.0,raisedPitch-topPitch));
+            double entryRate=(4.0+3.0*preferredHeight)/TurnPath.SAMPLES_PER_TICK;
+            return finite(raisedPitch) ? new float[]{aim.yaw, raisedPitch,
+                    (float)cornerRadius,(float)entryRate} : null;
         } catch (Throwable ignored) {
             return null;
         }
