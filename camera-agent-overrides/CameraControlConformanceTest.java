@@ -319,9 +319,15 @@ public final class CameraControlConformanceTest {
         SpeedFinishPlanner.ClassicPlan classic = SpeedFinishPlanner.classicLook(trajectory, 0, false);
         if (classic == null || !Float.isFinite(classic.pitch) || classic.dip < 0)
             throw new AssertionError("SpeedFinish must select a usable classic sight plan from valid predicted windows.");
-        SpeedFinishPlanner.RecoveryPlan recovery = SpeedFinishPlanner.recovery(trajectory, 1, false, false);
+        SpeedFinishPlanner.RecoveryPlan recovery = SpeedFinishPlanner.planRecovery(
+                trajectory, false, false, Double.NaN);
         if (recovery == null || recovery.ticks.length != 5 || recovery.pitch.length != 5)
-            throw new AssertionError("SpeedFinish must select five ordered recovery contacts when all faces are reachable.");
+            throw new AssertionError("SpeedFinish recovery search must test the original 5/4/3 entry windows.");
+        if (recovery.ticks[0] < 3 || recovery.ticks[0] > 5)
+            throw new AssertionError("Recovery first contact must match the source entry search range.");
+        if (!trajectory.hasLandingFooting() || !Double.isFinite(trajectory.landingAdvance())
+                || !Double.isFinite(trajectory.forwardSpeedAtLanding()))
+            throw new AssertionError("SpeedFinish landing metrics must be computed from the predicted body/eye trajectory.");
     }
 
     private static void testOpeningLedgeExposedFaceAim() {
