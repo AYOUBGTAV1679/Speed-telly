@@ -132,7 +132,7 @@ $commands = @'
                                 ? BridgeAimRuntimeAdapter.adjustOpeningYaw(getPlayer(mc), pathYaw) : pathYaw;
                         appliedYaw.set(Float.valueOf(yaw));
                         applyLook(mc, yaw, pitch);
-                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw, recoveryRise, capLast, sample / 8000.0);
+                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw, recoveryRise, capLast, sample / 400.0);
                         if (finite(aimedPitch) && Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
                         if (!mouseInstallFailed) lastError = "";
                     } catch (Throwable error) {
