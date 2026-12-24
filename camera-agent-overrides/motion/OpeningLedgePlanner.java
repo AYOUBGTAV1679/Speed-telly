@@ -18,6 +18,34 @@ public final class OpeningLedgePlanner {
         public final int x,y,z;
         public Block(int x,int y,int z){this.x=x;this.y=y;this.z=z;}
     }
+    public static final class Aabb {
+        public final double minX,minY,minZ,maxX,maxY,maxZ;
+        public Aabb(double minX,double minY,double minZ,double maxX,double maxY,double maxZ) {
+            this.minX=minX;this.minY=minY;this.minZ=minZ;this.maxX=maxX;this.maxY=maxY;this.maxZ=maxZ;
+        }
+        public Aabb offset(Vec3 v){return new Aabb(minX+v.x,minY+v.y,minZ+v.z,maxX+v.x,maxY+v.y,maxZ+v.z);}
+        public Aabb expand(double x,double y,double z){return new Aabb(minX-x,minY-y,minZ-z,maxX+x,maxY+y,maxZ+z);}
+        public Aabb addCoord(Vec3 v){return new Aabb(minX+Math.min(0,v.x),minY+Math.min(0,v.y),minZ+Math.min(0,v.z),
+                maxX+Math.max(0,v.x),maxY+Math.max(0,v.y),maxZ+Math.max(0,v.z));}
+        public Vec3 center(){return new Vec3((minX+maxX)*.5,(minY+maxY)*.5,(minZ+maxZ)*.5);}
+    }
+    public interface CollisionProbe {
+        /** Return the collision-clipped movement step for this body and requested velocity. */
+        Vec3 adjust(Aabb body,Vec3 requested);
+    }
+    public static final class PlayerState {
+        public final Vec3 position,velocity;
+        public final Aabb bounds;
+        public final float yaw;
+        public final double width,friction,movementSpeed,jumpBoost;
+        public final boolean sprinting;
+        public PlayerState(Vec3 position,Vec3 velocity,Aabb bounds,float yaw,double width,
+                           double friction,double movementSpeed,double jumpBoost,boolean sprinting) {
+            this.position=position;this.velocity=velocity;this.bounds=bounds;this.yaw=yaw;
+            this.width=width;this.friction=friction;this.movementSpeed=movementSpeed;
+            this.jumpBoost=jumpBoost;this.sprinting=sprinting;
+        }
+    }
     public static final class Surface {
         public final Block block;
         public final double height;
@@ -152,6 +180,161 @@ public final class OpeningLedgePlanner {
         if(value>=180)value-=360;
         if(value< -180)value+=360;
         return value;
+    }
+
+    /** OpeningLedge.distanceToEdge(), relative to the runway's outward normal. */
+    public static double distanceToEdge(Vec3 player,Block ledge,int outwardX,int outwardZ) {
+        Vec3 normal=unit(new Vec3(outwardX,0,outwardZ));
+        return new Vec3(ledge.x+.5,ledge.y+.5,ledge.z+.5).subtract(player).dot(normal)+.5;
+    }
+
+    /** OpeningLedge.supportedSetupRoom(), with real collision support supplied by SurfaceProbe. */
+    public static double supportedSetupRoom(Vec3 player,Block ledge,int outwardX,int outwardZ,
+                                            SurfaceProbe probe,double playerFeetY) {
+        double initial=distanceToEdge(player,ledge,outwardX,outwardZ);
+        Vec3 back=unit(new Vec3(outwardX,0,outwardZ)).multiply(-1);
+        Surface surface=new Surface(ledge,playerFeetY);
+        double available=initial;
+        for(double offset=.125;offset<=5.0001;offset+=.125) {
+            Surface next=probe.supportAt(player.add(back.multiply(offset)),surface,.601);
+            if(next==null)break;
+            surface=next;
+            available=initial+offset;
+        }
+        return Math.min(4.5,available-.27);
+    }
+
+    /** Exact OpeningLedge.readyOnLanding() overhang test. */
+    public static boolean readyOnLanding(Vec3 player,Block ledge,int outwardX,int outwardZ,
+                                         boolean partial,double feetY) {
+        if(player==null||ledge==null)return false;
+        double overhang=player.subtract(new Vec3(ledge.x+.5,ledge.y+.5,ledge.z+.5))
+                .dot(unit(new Vec3(outwardX,0,outwardZ)))-.5;
+        double target=partial&&feetY<ledge.y+.99?.435:-.08;
+        return overhang>=target;
+    }
+
+    /**
+     * Source port of OpeningLedge.shouldJumpNow(). The collision probe delegates
+     * vanilla's axis-clipped movement to the Minecraft adapter.
+     */
+    public static boolean shouldJumpNow(PlayerState p,Runway runway,float approachYaw,
+                                        boolean partial,boolean lowerSlab,boolean carpetAbove,
+                                        double flatLandingTarget,CollisionProbe collision) {
+        if(p==null||runway==null||p.position==null||p.velocity==null||p.bounds==null||collision==null)return true;
+        Vec3 normal=unit(new Vec3(runway.outwardX,0,runway.outwardZ));
+        double edge=new Vec3(runway.ledge.x+.5,0,runway.ledge.z+.5).dot(normal)+.5;
+        if(edge-new Vec3(p.position.x,0,p.position.z).dot(normal)<1)return true;
+        Vec3 forward=rotation(0,approachYaw),launch=rotation(0,p.yaw);
+        double groundInput=.98*p.movementSpeed*.21600002/Math.pow(p.friction,3);
+        double rise=.42+p.jumpBoost;
+        double ledgeTop=runway.ledge.y+(lowerSlab?.5:1)+(carpetAbove?1.0/16.0:0);
+        boolean levelRunway=!partial&&Math.abs(p.position.y-ledgeTop)<=1.0/16.0+.001;
+        Vec3 cross=new Vec3(normal.z,0,-normal.x);
+        double lane=new Vec3(p.position.x-(runway.ledge.x+.5),0,p.position.z-(runway.ledge.z+.5)).dot(cross);
+        if(levelRunway&&edge-new Vec3(p.position.x,0,p.position.z).dot(normal)>2
+                &&Math.abs(lane)>.26&&lane*launch.dot(cross)>.025)return false;
+        boolean lowerFullBlock=!partial&&p.position.y>ledgeTop+1.0/16.0+.001;
+        if((lowerSlab||levelRunway||lowerFullBlock)&&p.sprinting) {
+            if(edge-new Vec3(p.position.x,0,p.position.z).dot(normal)>5)return false;
+            int steps=poweredStepsToJump(p,runway,forward,normal,cross,rise,groundInput,
+                    p.friction,lowerSlab,ledgeTop,flatLandingTarget);
+            if(steps>=0)return steps==0;
+        }
+        Vec3 velocity=new Vec3(p.velocity.x,0,p.velocity.z)
+                .add(launch.multiply((p.sprinting?.2:0)+groundInput)).add(new Vec3(0,rise,0));
+        double airInput=p.sprinting?.02548:.0196;
+        Aabb bounds=p.bounds;
+        for(int tick=0;tick<40;tick++) {
+            Vec3 step=collision.adjust(bounds,velocity);
+            if(step==null)return true;
+            bounds=bounds.offset(step);
+            double overhang=bounds.center().dot(normal)-edge;
+            if(velocity.y<0&&step.y>velocity.y+1e-7) {
+                double target=partial&&bounds.minY<runway.ledge.y+.99?.435:-.08;
+                return overhang>=target;
+            }
+            if(overhang>p.width||bounds.minY<runway.ledge.y-1)return true;
+            double drag=tick==0?p.friction*.91:.91;
+            velocity=new Vec3(step.x*drag,((Math.abs(step.y-velocity.y)<1e-12?velocity.y:0)-.08)*.98,
+                    step.z*drag).add(forward.multiply(airInput));
+        }
+        return true;
+    }
+
+    private static int poweredStepsToJump(PlayerState p,Runway runway,Vec3 forward,Vec3 along,
+                                           Vec3 cross,double initialRise,double acceleration,
+                                           double friction,boolean lowerSlab,double floor,double flatTarget) {
+        Vec3 poweredStep=forward.multiply(acceleration);
+        double drag=friction*.91,rise=initialRise,y=p.position.y,gravity=.08;
+        int flight=0;
+        do { y+=rise;rise=(rise-gravity)*.98;flight++; } while(flight<40&&y>floor);
+        double retention=Math.pow(.91,flight-1),carry=(1-retention)/.09;
+        double airTravel=.02548*((flight-1)-.91*carry)/.09;
+        Vec3 jumpInput=rotation(0,p.yaw).multiply(.2+acceleration);
+        Vec3 position=new Vec3(p.position.x-(runway.ledge.x+.5),0,p.position.z-(runway.ledge.z+.5));
+        boolean edgeStart=!lowerSlab&&flatTarget>.465;
+        boolean descending=p.position.y>floor+1.0/16.0+.001;
+        double best=Double.POSITIVE_INFINITY;int bestSteps=-1;
+        Vec3 velocity=p.velocity;double halfWidth=p.width*.5;
+        for(int steps=0;steps<=8;steps++) {
+            Vec3 launch=velocity.add(jumpInput);
+            Vec3 landing=position.add(launch.multiply(1+drag*carry)).add(forward.multiply(airTravel));
+            double touchdown=landing.dot(along)-.5;
+            double touchdownSpeed=launch.dot(along)*drag*retention
+                    +.02548*.91*carry*forward.dot(along);
+            double beforeTouchdown=touchdown-touchdownSpeed/.91;
+            double side=Math.abs(landing.dot(cross));
+            if(edgeStart&&descending&&side<=.55&&touchdown>=-.08&&beforeTouchdown<halfWidth+1.1) {
+                double firstEdge=position.add(launch).dot(along)-.5;
+                double firstSpeed=launch.dot(along)*drag;
+                double cost=setupInputCost(flight-1,firstEdge,firstSpeed,flatTarget,halfWidth-.005,true)
+                        +.12*side+.002*steps;
+                if(cost<best){best=cost;bestSteps=steps;}
+            } else if(!(edgeStart&&descending)&&touchdown>=(lowerSlab?.435:-.08)
+                    &&beforeTouchdown<halfWidth-.006&&side<=.60) {
+                double goal=edgeStart?flatTarget-6.4*(touchdownSpeed-.258):(lowerSlab?.55:.465);
+                double cost=Math.abs(touchdown-goal)+.12*side+.002*steps;
+                if(cost<best){best=cost;bestSteps=steps;}
+            }
+            Vec3 step=velocity.add(poweredStep);
+            position=position.add(step);
+            velocity=step.multiply(drag);
+        }
+        return bestSteps;
+    }
+
+    private static double setupInputCost(int ticks,double edge,double speed,double target,
+                                         double support,boolean sprinting) {
+        double best=Double.POSITIVE_INFINITY;
+        for(int back=0;back<=Math.min(6,ticks-2);back++) {
+            best=Math.min(best,considerSetupInputs(ticks,edge,speed,target,support,sprinting,back,-1,0,-1,0));
+            for(int first=back;first<ticks-1;first++) {
+                for(int firstKey=-1;firstKey<=0;firstKey++) {
+                    best=Math.min(best,considerSetupInputs(ticks,edge,speed,target,support,sprinting,back,first,firstKey,-1,0));
+                    for(int second=first+1;second<ticks-1;second++) {
+                        best=Math.min(best,considerSetupInputs(ticks,edge,speed,target,support,sprinting,back,first,firstKey,second,-1));
+                        best=Math.min(best,considerSetupInputs(ticks,edge,speed,target,support,sprinting,back,first,firstKey,second,0));
+                    }
+                }
+            }
+        }
+        return best;
+    }
+    private static double considerSetupInputs(int ticks,double edge,double speed,double target,double support,
+                                              boolean sprinting,int brake,int first,int firstKey,int second,int secondKey) {
+        double position=edge,velocity=speed;boolean sprint=sprinting;
+        for(int tick=0;tick<ticks;tick++) {
+            int key=1;
+            if(tick<brake)key=-1;
+            else if(tick==first)key=firstKey;
+            else if(tick==second)key=secondKey;
+            double accel=sprint?.02548:.0196;
+            sprint=key>0;velocity+=key*accel;position+=velocity;velocity*=.91;
+        }
+        double previous=position-velocity/.91;
+        double flatEdge=position+4.92*(velocity-.259);
+        return Math.abs(flatEdge-target)+36*Math.max(0,previous-support)+1.8*Math.max(0,.259-velocity);
     }
 
     /** Select the first input used by OpeningLedge.setupAirInput(). */
