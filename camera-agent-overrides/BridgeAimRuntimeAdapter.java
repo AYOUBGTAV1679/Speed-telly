@@ -1024,7 +1024,7 @@ public final class BridgeAimRuntimeAdapter {
                 float liveYaw = (float)component(player,new String[]{"rotationYaw","field_70177_z"});
                 boolean sprinting = Boolean.TRUE.equals(invokeNoArgs(player,new String[]{"isSprinting","func_70051_ag"}));
                 turningInputs = pathPlan.predictEntryInputs(pathSample,waitTicks,liveYaw,
-                        strafeSign,recoveringFromFour,sprinting);
+                        pathPlan.sourceReturnSign(),recoveringFromFour,sprinting);
             }
             double diagonalYaw = Math.toRadians(movementYaw + 180.0 - strafeSign * 45.0);
             BridgeAimPlanner.Vec3 diagonal = new BridgeAimPlanner.Vec3(
