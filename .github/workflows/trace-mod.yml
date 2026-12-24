@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: "8"
       - name: Build with Gradle 2.7 + ForgeGradle 2.1
         run: |
