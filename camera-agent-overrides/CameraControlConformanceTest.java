@@ -278,6 +278,8 @@ public final class CameraControlConformanceTest {
         assertNear("capLast contact 3 stays face 3", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(3, true), 3, .001);
         assertNear("capLast contact 4 stays face 4", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(4, true), 4, .001);
         assertNear("default contact 3 swaps to face 4", BridgeAimRuntimeAdapter.speedPlacementFaceIndex(3, false), 4, .001);
+        BridgeAimPlanner.Face recoveryRise0 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.RECOVERY, 0, 0);
+        assertNear("recovery rise0 first face is top", recoveryRise0.sy, 1, .001);
         BridgeAimPlanner.Face recoveryRise2 = BridgeAimPlanner.faceFor(root, BridgeAimPlanner.Pattern.RECOVERY, 2, 2);
         assertNear("recovery rise2 second horizontal face y", recoveryRise2.y, 0, .001);
         assertNear("recovery rise2 second horizontal face z", recoveryRise2.z, 2, .001);
