@@ -128,7 +128,8 @@ public final class BridgeAimRuntimeAdapter {
                                                   float movementYaw, int recoveryRise, boolean capLast,
                                                   double frameTick) {
         return adjustPitch(minecraft,player,yaw,currentPitch,patternName,index,leadTicks,
-                movementYaw,recoveryRise,capLast,frameTick,false,false,Double.NaN,4,false,.5f,4.0f);
+                movementYaw,recoveryRise,capLast,frameTick,false,false,Double.NaN,4,false,.5f,4.0f,
+                0,0,0,0,0);
     }
 
     /** Full SpeedFinish state supplied by the playback controller when available. */
