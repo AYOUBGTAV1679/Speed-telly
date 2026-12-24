@@ -7,6 +7,69 @@ package dev.ayoub.replay.motion;
  * The planner owns no Minecraft classes and never sends OS mouse input.
  */
 public final class SpeedFinishPlanner {
+    /**
+     * Exact source rule from SprintBridge.classicStrideTarget().
+     * NaN means the source controller has no active landing target.
+     */
+    public static double classicStrideTarget(boolean fourBlockSpeed,boolean ordinarySpeed,
+            boolean hasLandingTarget,double lastLandingEdge,double edgeTravelOffset) {
+        if(fourBlockSpeed||!ordinarySpeed||!hasLandingTarget||!finite(lastLandingEdge))
+            return Double.NaN;
+        return Math.min(edgeTravelOffset,lastLandingEdge+.200);
+    }
+
+    /** Exact smoothstep extension from SprintBridge.reachableLandingExtension(). */
+    public static double reachableLandingExtension(double along,double edgeTravelOffset,
+            double landingCorrection) {
+        double ready=clamp((along-.57)/.17,0,1);
+        return Math.max(0,edgeTravelOffset+landingCorrection)*ready*ready*(3-2*ready);
+    }
+
+    /** Source's two-sector lateral approach steering window. */
+    public static int approachSideSector(boolean ordinarySpeed,double angle,long time,long sideAirEnd) {
+        if(!ordinarySpeed||time>sideAirEnd||angle>=67.5||!finite(angle))return 0;
+        return angle<32?1:2;
+    }
+
+    public static boolean landingCoastAt(long at,long coastBeforeLanding,long coastLandingEnd) {
+        return at>=coastBeforeLanding&&at<=coastLandingEnd;
+    }
+
+    public static boolean coastAt(long at,long speedCoastStart,long speedCoastUntil,
+            long coastBeforeLanding,long coastLandingEnd) {
+        return at>=speedCoastStart&&at<=speedCoastUntil
+                ||landingCoastAt(at,coastBeforeLanding,coastLandingEnd);
+    }
+
+    /** Source placement lead progress for ordinary (non-cap, non-four-block) finish. */
+    public static double placementFraction(long time,long start,long end) {
+        return clamp((time-start)/(double)Math.max(1L,end-start),0,1);
+    }
+
+    public static float lastBlockYaw(float speedYaw,float yawLead,long time,long start,long end,
+            double easing,boolean quadraticFinish) {
+        if(start<0)return speedYaw;
+        double t=placementFraction(time,start,end);
+        double progress=quadraticFinish?t*t:placementProgress(t,easing);
+        return speedYaw+yawLead*(float)progress;
+    }
+
+    public static double lastBlockYawRate(double yawLead,long time,long start,long end,
+            double easing,boolean quadraticFinish) {
+        if(start<0||time>end||end<=start)return 0;
+        double span=end-start,t=placementFraction(time,start,end);
+        double rate=quadraticFinish?2*t:placementSlope(t,easing);
+        return yawLead*rate/span;
+    }
+
+    public static double lastBlockYawAcceleration(double yawLead,long time,long start,long end,
+            double easing,boolean quadraticFinish) {
+        if(start<0||time>end||end<=start)return 0;
+        double span=end-start,t=placementFraction(time,start,end);
+        double acceleration=quadraticFinish?2:placementAcceleration(t,easing);
+        return yawLead*acceleration/(span*span);
+    }
+
     public static final class Aabb {
         public final double minX,minY,minZ,maxX,maxY,maxZ;
         public Aabb(double minX,double minY,double minZ,double maxX,double maxY,double maxZ) {
