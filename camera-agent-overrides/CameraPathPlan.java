@@ -78,9 +78,12 @@ public final class CameraPathPlan {
         long sample=clamp(rawSample,0,totalSamples);
         if(sample<backStart)return new float[]{baseYaw,startPitch};
         if(sample<=backEnd){
-            float p=useSpeedPitch?backPitch.at(sample):(useFlatLine?flatLine.pitch(sample):back.pitchAt(sample));
+            // The initial flat/opening turn is the original TurnPath sweep.
+            // FlatLine is created for the later placement/return stroke, not to
+            // replace the first back-turn yaw/pitch trajectory.
+            float p=useSpeedPitch?backPitch.at(sample):back.pitchAt(sample);
             if(openingMode) p=back.openingCornerPitch(sample,p,openingCornerRadius,openingEntryRate);
-            float y=openingMode?back.yawAt(sample):(useFlatLine?flatLine.yaw(p):back.yawAt(sample));
+            float y=back.yawAt(sample);
             return new float[]{y,clampPitch(p)};
         }
         if(sample<forwardStart)return new float[]{baseYaw+turn,middlePitch};
