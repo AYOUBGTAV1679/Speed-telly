@@ -536,7 +536,7 @@ public final class CameraControlConformanceTest {
         OpeningLedgePlanner.SurfaceProbe probe=new OpeningLedgePlanner.SurfaceProbe() {
             @Override public OpeningLedgePlanner.Surface supportAt(
                     OpeningLedgePlanner.Vec3 point,OpeningLedgePlanner.Surface previous,double maxStep) {
-                if(point.z<.0||point.z>1.0)return null;
+                if(point.x<.0||point.x>1.0||point.z<.0||point.z>1.0)return null;
                 return new OpeningLedgePlanner.Surface(new OpeningLedgePlanner.Block(0,4,0),5.0);
             }
             @Override public boolean faceOpen(OpeningLedgePlanner.Block block,int outX,int outZ) { return true; }
