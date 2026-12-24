@@ -736,21 +736,21 @@ public final class CameraControlConformanceTest {
 
     private static void testSprintBridgeMovementTimingPrimitives() {
         assertNear("classic stride target cap", (float)SpeedFinishPlanner.classicStrideTarget(
-                false,true,true,3.4,.5), .5, .0001);
+                false,true,true,3.4,.5), .5f, .0001);
         assertNear("classic stride target edge", (float)SpeedFinishPlanner.classicStrideTarget(
-                false,true,true,.2,.5), .2, .0001);
+                false,true,true,.2,.5), .2f, .0001);
         if(!Double.isNaN(SpeedFinishPlanner.classicStrideTarget(true,true,true,.2,.5)))
             throw new AssertionError("Four-block speed must not use the classic stride target.");
         assertNear("reachable extension before readiness", (float)SpeedFinishPlanner.reachableLandingExtension(
-                .57,.2,.1), 0, .0001);
+                .57,.2,.1), 0f, .0001);
         assertNear("reachable extension at full readiness", (float)SpeedFinishPlanner.reachableLandingExtension(
-                .74,.2,.1), .3, .0001);
+                .74,.2,.1), .3f, .0001);
         assertNear("approach side sector one", SpeedFinishPlanner.approachSideSector(
-                true,20,100,200), 1, .001);
+                true,20,100,200), 1f, .001);
         assertNear("approach side sector two", SpeedFinishPlanner.approachSideSector(
-                true,45,100,200), 2, .001);
+                true,45,100,200), 2f, .001);
         assertNear("approach side sector ended", SpeedFinishPlanner.approachSideSector(
-                true,45,201,200), 0, .001);
+                true,45,201,200), 0f, .001);
         if(!SpeedFinishPlanner.coastAt(105,100,110,200,210))
             throw new AssertionError("Speed coast window should be active.");
         if(!SpeedFinishPlanner.coastAt(205,100,110,200,210))
@@ -758,15 +758,15 @@ public final class CameraControlConformanceTest {
         if(SpeedFinishPlanner.coastAt(150,100,110,200,210))
             throw new AssertionError("Coast must be inactive outside both source windows.");
         assertNear("placement fraction midpoint", (float)SpeedFinishPlanner.placementFraction(
-                50,0,100), .5, .0001);
+                50,0,100), .5f, .0001);
         assertNear("placement fraction clamps", (float)SpeedFinishPlanner.placementFraction(
-                150,0,100), 1, .0001);
+                150,0,100), 1f, .0001);
         assertNear("finish yaw start", SpeedFinishPlanner.lastBlockYaw(
-                10,8,0,0,100,0,false), 10, .0001);
+                10,8,0,0,100,0,false), 10f, .0001);
         assertNear("quadratic finish yaw end", SpeedFinishPlanner.lastBlockYaw(
-                10,8,100,0,100,0,true), 18, .0001);
+                10,8,100,0,100,0,true), 18f, .0001);
         assertNear("finish yaw rate after end", (float)SpeedFinishPlanner.lastBlockYawRate(
-                8,101,0,100,0,true), 0, .0001);
+                8,101,0,100,0,true), 0f, .0001);
         assertNear("finish yaw acceleration after end", (float)SpeedFinishPlanner.lastBlockYawAcceleration(
                 8,101,0,100,0,true), 0, .0001);
     }
