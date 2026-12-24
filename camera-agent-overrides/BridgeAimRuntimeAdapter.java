@@ -132,7 +132,7 @@ public final class BridgeAimRuntimeAdapter {
                 0,0,0,0,0);
     }
 
-    /** Full SpeedFinish state supplied by the playback controller when available. */
+    /** Backwards-compatible entry point for older camera clients. */
     public static synchronized float adjustPitch(final Object minecraft, final Object player,
                                                   final float yaw, final float currentPitch,
                                                   String patternName, int index, int leadTicks,
@@ -143,6 +143,24 @@ public final class BridgeAimRuntimeAdapter {
                                                   float sightFraction, float preferredDip,
                                                   int coastTicks, int coastDelay, int lateCoast,
                                                   int brakeTicks, int strafeSign) {
+        return adjustPitch(minecraft,player,yaw,currentPitch,patternName,index,leadTicks,movementYaw,
+                recoveryRise,capLast,frameTick,recoveringFromFour,fiveRecovery,lastLandingEdge,
+                entryTicks,fourthBlock,sightFraction,preferredDip,coastTicks,coastDelay,lateCoast,
+                brakeTicks,strafeSign,null,0L);
+    }
+
+    /** Runtime entry point receives the current source TurnPath and frame sample. */
+    public static synchronized float adjustPitch(final Object minecraft, final Object player,
+                                                  final float yaw, final float currentPitch,
+                                                  String patternName, int index, int leadTicks,
+                                                  float movementYaw, int recoveryRise, boolean capLast,
+                                                  double frameTick, boolean recoveringFromFour,
+                                                  boolean fiveRecovery, double lastLandingEdge,
+                                                  int entryTicks, boolean fourthBlock,
+                                                  float sightFraction, float preferredDip,
+                                                  int coastTicks, int coastDelay, int lateCoast,
+                                                  int brakeTicks, int strafeSign,
+                                                  CameraPathPlan pathPlan, long pathSample) {
         if (patternName != null && "OPENING".equalsIgnoreCase(patternName)) return currentPitch;
         if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)
                 || !finite(movementYaw)) return currentPitch;
@@ -190,12 +208,22 @@ public final class BridgeAimRuntimeAdapter {
                     SpeedFinishPlanner.Trajectory captured =
                             captureTrajectory(player, movementYaw, currentPitch, reach, launchFace,
                                     sightFraction, preferredDip, coastTicks, coastDelay,
-                                    lateCoast, brakeTicks, strafeSign);
+                                    lateCoast, brakeTicks, strafeSign, pathPlan, pathSample,
+                                    Math.max(0, Math.min(8, entryTicks) - 3), recoveringFromFour);
                     if (captured != null) {
                         cachedTrajectory = captured;
                         cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory,
                                 Math.max(0, Math.min(8, entryTicks)), fourthBlock);
-                        cachedRecoveryPlan = SpeedFinishPlanner.planRecovery(cachedTrajectory,
+                        // Source recoveryClassic() builds a different SpeedFinish
+                        // forecast for each entry=5,4,3 and compares those plans.
+                        SpeedFinishPlanner.Trajectory[] entryTrajectories =
+                                new SpeedFinishPlanner.Trajectory[6];
+                        for (int entry = 5; entry >= 3; entry--) {
+                            entryTrajectories[entry] = captureTrajectory(player, movementYaw, currentPitch,
+                                    reach, launchFace, sightFraction, preferredDip, 0, 0, 0, 0,
+                                    strafeSign, pathPlan, pathSample, entry - 3, recoveringFromFour);
+                        }
+                        cachedRecoveryPlan = SpeedFinishPlanner.planRecovery(entryTrajectories,
                                 recoveringFromFour, fiveRecovery, lastLandingEdge);
                         cachedPlanFrameTick = frameTick;
                         cachedPlanIndex = index;
@@ -948,7 +976,9 @@ public final class BridgeAimRuntimeAdapter {
                                                                      BridgeAimPlanner.Face ledge,
                                                                      float sightFraction, float preferredDip,
                                                                      int coastTicks, int coastDelay, int lateCoast,
-                                                                     int brakeTicks, int strafeSign) {
+                                                                     int brakeTicks, int strafeSign,
+                                                                     CameraPathPlan pathPlan, long pathSample,
+                                                                     int waitTicks, boolean recoveringFromFour) {
         if (player == null || ledge == null || !horizontal(ledge)) return null;
         try {
             Object rawBox = invokeNoArgs(player, new String[]{"getEntityBoundingBox", "func_174813_aQ"});
@@ -989,6 +1019,16 @@ public final class BridgeAimRuntimeAdapter {
             BridgeAimPlanner.Vec3[] eyes = new BridgeAimPlanner.Vec3[touchdown + 4];
             SpeedFinishPlanner.Aabb[] bodies = new SpeedFinishPlanner.Aabb[touchdown + 4];
             eyes[0] = eye; bodies[0] = body;
+            BridgeAimPlanner.Vec3[] turningInputs = null;
+            if (pathPlan != null) {
+                float liveYaw = (float)component(player,new String[]{"rotationYaw","field_70177_z"});
+                boolean sprinting = Boolean.TRUE.equals(invokeNoArgs(player,new String[]{"isSprinting","func_70051_ag"}));
+                turningInputs = pathPlan.predictEntryInputs(pathSample,waitTicks,liveYaw,
+                        strafeSign,recoveringFromFour,sprinting);
+            }
+            double diagonalYaw = Math.toRadians(movementYaw + 180.0 - strafeSign * 45.0);
+            BridgeAimPlanner.Vec3 diagonal = new BridgeAimPlanner.Vec3(
+                    -Math.sin(diagonalYaw),0,Math.cos(diagonalYaw));
             BridgeAimPlanner.Vec3 v = velocity;
             for (int tick = 1; tick < eyes.length; tick++) {
                 double acceleration = tick > touchdown ? .098 : .0196;
@@ -1000,6 +1040,13 @@ public final class BridgeAimRuntimeAdapter {
                 if (tick <= touchdown && (tick > coastDelay && tick <= coastDelay + coastTicks
                         || tick > touchdown - lateCoast)) acceleration = 0;
                 BridgeAimPlanner.Vec3 movement = input.multiply(acceleration);
+                if (turningInputs != null && tick <= turningInputs.length
+                        && acceleration != 0 && tick <= touchdown) {
+                    movement = turningInputs[tick - 1];
+                }
+                if (turningInputs != null && tick >= turningInputs.length) {
+                    movement = diagonal.multiply(acceleration);
+                }
                 if (tick <= touchdown && tick > touchdown - lateCoast)
                     movement = new BridgeAimPlanner.Vec3(0,0,0);
                 BridgeAimPlanner.Vec3 step = v.add(movement);
