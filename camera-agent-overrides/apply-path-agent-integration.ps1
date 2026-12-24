@@ -110,7 +110,7 @@ $commands = @'
             cameraOwned = true;
             return "SEGMENT_READY";
         }
-        if ((p.length == 2 || p.length == 4 || p.length == 5 || p.length == 6 || p.length == 7 || p.length == 8 || p.length == 13) && "FRAME".equalsIgnoreCase(p[0])) {
+        if ((p.length == 2 || p.length == 4 || p.length == 5 || p.length == 6 || p.length == 7 || p.length == 8 || p.length == 13 || p.length == 15) && "FRAME".equalsIgnoreCase(p[0])) {
             final CameraPathPlan plan = cameraPath;
             if (plan == null) return "ERR no-segment";
             final long sample = Long.parseLong(p[1]);
@@ -128,7 +128,9 @@ $commands = @'
             final boolean fiveRecovery = p.length == 13 && "1".equals(p[9]);
             final double lastLandingEdge = p.length == 13 ? Double.parseDouble(p[10]) : Double.NaN;
             final int entryTicks = p.length == 13 ? Math.max(0, Math.min(8, Integer.parseInt(p[11]))) : 4;
-            final boolean fourthBlock = p.length == 13 && "1".equals(p[12]);
+            final boolean fourthBlock = (p.length == 13 || p.length == 15) && "1".equals(p[12]);
+            final float sightFraction = p.length == 15 ? Math.max(0.0f, Math.min(1.0f, Float.parseFloat(p[13]))) : 0.5f;
+            final float preferredDip = p.length == 15 ? Math.max(0.0f, Math.min(12.0f, Float.parseFloat(p[14]))) : 4.0f;
             final Object mc = requireMinecraft();
             final AtomicReference<Float> appliedYaw = new AtomicReference<Float>(Float.valueOf(pathYaw));
             final AtomicReference<Float> appliedPitch = new AtomicReference<Float>(Float.valueOf(pitch));
@@ -150,7 +152,7 @@ $commands = @'
                                 ? BridgeAimRuntimeAdapter.adjustOpeningYaw(getPlayer(mc), pathYaw) : pathYaw;
                         appliedYaw.set(Float.valueOf(yaw));
                         applyLook(mc, yaw, pitch);
-                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw, recoveryRise, capLast, sample / 400.0, recoveringFromFour, fiveRecovery, lastLandingEdge, entryTicks, fourthBlock);
+                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw, recoveryRise, capLast, sample / 400.0, recoveringFromFour, fiveRecovery, lastLandingEdge, entryTicks, fourthBlock, sightFraction, preferredDip);
                         if (finite(aimedPitch)) {
                             appliedPitch.set(Float.valueOf(aimedPitch));
                             if (Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
@@ -280,17 +282,18 @@ $newMethods = @'
     def frame(self, sample, aim_mode="DIRECT", aim_index=0, lead_ticks=0, movement_yaw=None,
               recovery_rise=1, cap_last=False, recovering_from_four=False,
               five_recovery=False, last_landing_edge=float("nan"), entry_ticks=4,
-              fourth_block=False):
+              fourth_block=False, sight_fraction=0.5, preferred_dip=4.0):
         mode = str(aim_mode).upper()
         if mode not in ("DIRECT", "FLAT", "FLAT_SPEED", "SPEED", "RECOVERY", "OPENING"):
             mode = "DIRECT"
         command = "FRAME %d %s %d %d" % (max(0, int(sample)), mode, max(0, int(aim_index)), max(0, min(4, int(lead_ticks))))
         motion_yaw = float(movement_yaw) if movement_yaw is not None else float("nan")
-        command += " %.6f %d %d %d %d %.6f %d %d" % (
+        command += " %.6f %d %d %d %d %.6f %d %d %.6f %.6f" % (
             motion_yaw, max(1, min(3, int(recovery_rise))), 1 if cap_last else 0,
             1 if recovering_from_four else 0, 1 if five_recovery else 0,
             float(last_landing_edge), max(0, min(8, int(entry_ticks))),
-            1 if fourth_block else 0)
+            1 if fourth_block else 0, max(0.0, min(1.0, float(sight_fraction))),
+            max(0.0, min(12.0, float(preferred_dip))))
         response = self.command(command)
         parts = response.split()
         if len(parts) >= 4 and parts[0] == "POSE":
