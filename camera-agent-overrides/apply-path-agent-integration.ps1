@@ -25,7 +25,7 @@ if (!$agent.Contains('private static volatile CameraPathPlan cameraPath;')) {
 }
 
 $commands = @'
-        if (p.length == 21 && "SEGMENT".equalsIgnoreCase(p[0])) {
+        if (p.length == 25 && "SEGMENT".equalsIgnoreCase(p[0])) {
             long total = Long.parseLong(p[1]);
             long backStart = Long.parseLong(p[2]);
             long backEnd = Long.parseLong(p[3]);
@@ -46,10 +46,16 @@ $commands = @'
             boolean speedPitchMode = "1".equals(p[18]);
             double pitchBias = Double.parseDouble(p[19]);
             boolean openingMode = "1".equals(p[20]);
+            double flatSweepPeak = Double.parseDouble(p[21]);
+            double openerFaceHeight = Double.parseDouble(p[22]);
+            double openerCornerHeight = Double.parseDouble(p[23]);
+            double openingLift = Double.parseDouble(p[24]);
             if (total < 1 || !finite(baseYaw) || !finite(turn) || !finite(startPitch)
                     || !finite(middlePitch) || !finite(endPitch) || !finite((float)mix)
                     || !finite((float)rhythm) || !finite((float)timeBias) || !finite((float)pitchBow)
-                    || !finite((float)flatBend) || !finite((float)pitchBias)) return "ERR invalid-segment";
+                    || !finite((float)flatBend) || !finite((float)pitchBias) || !finite((float)flatSweepPeak)
+                    || !finite((float)openerFaceHeight) || !finite((float)openerCornerHeight)
+                    || !finite((float)openingLift)) return "ERR invalid-segment";
             final Object aimMinecraft = requireMinecraft();
             final float initialLaneYaw = baseYaw + turn;
             final AtomicReference<float[]> openerAim = new AtomicReference<float[]>();
@@ -68,7 +74,8 @@ $commands = @'
                             float approachYaw = BridgeAimRuntimeAdapter.adjustOpeningYaw(player, initialLaneYaw);
                             int ticksAhead = (int)Math.max(0, Math.min(40, Math.round(backEnd / 400.0)));
                             openerAim.set(BridgeAimRuntimeAdapter.openingAim(
-                                    aimMinecraft, player, approachYaw, .5, 1.5, ticksAhead, false));
+                                    aimMinecraft, player, approachYaw, openerFaceHeight, openingLift,
+                                    ticksAhead, openerCornerHeight, false));
                         }
                     } catch (Throwable aimError) {
                         lastError = "BridgeAim/OpeningLedge capture: " + safe(aimError.getMessage());
@@ -93,7 +100,9 @@ $commands = @'
             }
             cameraPath = new CameraPathPlan(total, backStart, backEnd, forwardStart, forwardEnd,
                     baseYaw, turn, startPitch, middlePitch, endPitch, mix, centered, rhythm,
-                    timeBias, pitchBow, flatMode, flatBend, speedPitchMode, pitchBias);
+                    timeBias, pitchBow, flatMode, flatBend, speedPitchMode, pitchBias,
+                    openingMode, flatSweepPeak, targetOpeningCornerRadius(openerAim.get()),
+                    targetOpeningEntryRate(openerAim.get()));
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
             return "SEGMENT_READY";
@@ -241,13 +250,15 @@ $newMethods = @'
                       base_yaw, turn, start_pitch, middle_pitch, end_pitch, mix=1.0,
                       centered=False, rhythm=0.0, time_bias=0.0, pitch_bow=0.0,
                       flat_mode=False, flat_bend=3.0, speed_pitch_mode=False, pitch_bias=0.0,
-                      opening_mode=False):
+                      opening_mode=False, flat_sweep_peak=0.65, opener_face_height=0.5,
+                      opener_corner_height=0.5, opening_lift=1.5):
         values = (
             int(total_samples), int(back_start), int(back_end), int(forward_start), int(forward_end),
             float(base_yaw), float(turn), float(start_pitch), float(middle_pitch), float(end_pitch),
             float(mix), 1 if centered else 0, float(rhythm), float(time_bias), float(pitch_bow),
             1 if flat_mode else 0, float(flat_bend), 1 if speed_pitch_mode else 0, float(pitch_bias),
-            1 if opening_mode else 0
+            1 if opening_mode else 0, float(flat_sweep_peak), float(opener_face_height),
+            float(opener_corner_height), float(opening_lift)
         )
         command = "SEGMENT " + " ".join(str(v) for v in values)
         response = self.command(command)
@@ -315,7 +326,10 @@ $newMotion = @'
                                   pitch_bow=0.0, flat_mode=(kind in ("flat", "opening")),
                                   flat_bend=rng.uniform(2.0, 5.0),
                                   speed_pitch_mode=(kind not in ("flat", "opening")), pitch_bias=0.0,
-                                  opening_mode=(kind == "opening"))
+                                  opening_mode=(kind == "opening"), flat_sweep_peak=rng.uniform(.59, .69),
+                                  opener_face_height=rng.uniform(.16, .86),
+                                  opener_corner_height=rng.uniform(.16, .86),
+                                  opening_lift=rng.uniform(1.3, 1.7))
         jump_off = t0 + rng.uniform(.055, .085)
         if jump: self.press("jump", True)
 '@
