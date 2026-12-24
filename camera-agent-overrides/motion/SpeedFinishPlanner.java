@@ -168,11 +168,11 @@ public final class SpeedFinishPlanner {
         }
         if(quickRebound&&(best==null||best.skipCap)) {
             if(best!=null)best.turnoutTick=best.contactTick(3);
-            double bestLanding=best==null?Double.POSITIVE_INFINITY:recoveryCost(best,t.incomingPitch);
+            double bestLanding=best==null?Double.POSITIVE_INFINITY:recoveryCost(best,t.touchdown,t.incomingPitch);
             for(int choice=1;choice<=4;choice++) {
                 RecoveryPlan option=supportsOnly(t,first,choice%4,true);
                 if(option==null)continue;
-                double cost=recoveryCost(option,t.incomingPitch);
+                double cost=recoveryCost(option,t.touchdown,t.incomingPitch);
                 if(cost<bestLanding){best=option;bestLanding=cost;}
             }
             return best;
@@ -273,11 +273,11 @@ public final class SpeedFinishPlanner {
     }
 
     private static RecoveryPlan smoothOpenerRecovery(Trajectory t,int first,RecoveryPlan current) {
-        double best=current==null?Double.POSITIVE_INFINITY:openerCost(current,t.incomingPitch);
+        double best=current==null?Double.POSITIVE_INFINITY:openerCost(current,t.touchdown,t.incomingPitch);
         for(int rise=0;rise<=3;rise++) {
             RecoveryPlan option=supportsOnly(t,first,rise,true);
             if(option==null||option.turnoutTick>t.touchdown)continue;
-            double cost=openerCost(option,t.incomingPitch);
+            double cost=openerCost(option,t.touchdown,t.incomingPitch);
             if(cost<best){current=option;best=cost;}
         }
         return current;
@@ -365,14 +365,14 @@ public final class SpeedFinishPlanner {
         return true;
     }
 
-    private static double recoveryCost(RecoveryPlan r,float incoming) {
-        return 16*Math.max(0,r.turnoutTick-r.ticks[0]-r.ticks[0]+r.ticks[0]-0) /* overwritten below */
-                +1.1*Math.max(0,r.turnoutTick-r.ticks[0]+1-r.ticks[0]+r.ticks[0]-0)
+    private static double recoveryCost(RecoveryPlan r,int touchdown,float incoming) {
+        return 16*Math.max(0,r.turnoutTick-touchdown)
+                +1.1*Math.max(0,r.turnoutTick-touchdown+1)
                 +.48*r.peakDip()+.12*Math.abs(r.pitch[0]-incoming);
     }
-    private static double openerCost(RecoveryPlan r,float incoming) {
+    private static double openerCost(RecoveryPlan r,int touchdown,float incoming) {
         double travel=0;for(int i=1;i<r.pitch.length;i++)travel+=Math.abs(r.pitch[i]-r.pitch[i-1]);
-        return recoveryCost(r,incoming)+.65*travel+.20*Math.abs(r.pitch[0]-incoming)+.15*(r.turnoutTick-r.ticks[0]);
+        return recoveryCost(r,touchdown,incoming)+.65*travel+.20*Math.abs(r.pitch[0]-incoming)+.15*(r.turnoutTick-r.ticks[0]);
     }
     private static double sightTravel(RecoveryPlan r,float incoming) {
         return r.pitch[r.pitch.length-1]-r.pitch[0]+.2*Math.abs(r.pitch[0]-incoming);
