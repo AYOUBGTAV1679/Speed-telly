@@ -1,6 +1,8 @@
 package dev.ayoub.replay;
 
 import dev.ayoub.replay.motion.BridgeAimPlanner;
+import dev.ayoub.replay.motion.SpeedFinishPlanner;
+import dev.ayoub.replay.motion.OpeningLedgePlanner;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -16,6 +18,10 @@ public final class BridgeAimRuntimeAdapter {
     private static BridgeAimPlanner.Pattern activePattern = BridgeAimPlanner.Pattern.DIRECT;
     private static int previousIndex = -1;
     private static boolean launchCaptureAttempted;
+    private static SpeedFinishPlanner.Trajectory cachedTrajectory;
+    private static SpeedFinishPlanner.ClassicPlan cachedClassicPlan;
+    private static SpeedFinishPlanner.RecoveryPlan cachedRecoveryPlan;
+    private static int cachedPlanIndex = -1;
 
     private BridgeAimRuntimeAdapter() { }
 
@@ -24,6 +30,10 @@ public final class BridgeAimRuntimeAdapter {
         activePattern = BridgeAimPlanner.Pattern.DIRECT;
         previousIndex = -1;
         launchCaptureAttempted = false;
+        cachedTrajectory = null;
+        cachedClassicPlan = null;
+        cachedRecoveryPlan = null;
+        cachedPlanIndex = -1;
     }
 
     /**
@@ -66,10 +76,20 @@ public final class BridgeAimRuntimeAdapter {
                 || !finite(movementYaw)) return currentPitch;
         final BridgeAimPlanner.Pattern pattern = parsePattern(patternName);
         if (pattern != activePattern) {
+            cachedTrajectory = null;
+            cachedClassicPlan = null;
+            cachedRecoveryPlan = null;
+            cachedPlanIndex = -1;
             // The original mod keeps one BridgeAim for the full takeoff/placement
             // sequence. Changing the face pattern must not replace that anchor.
             activePattern = pattern;
             previousIndex = -1;
+        }
+        if (index == 0 && previousIndex > 0) {
+            cachedTrajectory = null;
+            cachedClassicPlan = null;
+            cachedRecoveryPlan = null;
+            cachedPlanIndex = -1;
         }
         previousIndex = Math.max(0, index);
         try {
@@ -86,11 +106,32 @@ public final class BridgeAimRuntimeAdapter {
 
             // Match SprintBridge.aimNextBlock(): capLast changes the contact
             // order; recovery uses the selected rise from SpeedFinish.Recovery.
+            int selectedRise = Math.max(1, recoveryRise);
+            boolean selectedCapLast = capLast;
+            float preferredPitch = currentPitch;
+            if (pattern == BridgeAimPlanner.Pattern.SPEED || pattern == BridgeAimPlanner.Pattern.RECOVERY) {
+                if (cachedTrajectory == null || cachedPlanIndex < 0) {
+                    cachedTrajectory = captureTrajectory(player, movementYaw, currentPitch, reach, launchFace);
+                    if (cachedTrajectory != null) {
+                        cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory, 0, false);
+                        cachedRecoveryPlan = SpeedFinishPlanner.recovery(cachedTrajectory, 1, false, false);
+                    }
+                    cachedPlanIndex = index;
+                }
+                if (pattern == BridgeAimPlanner.Pattern.SPEED && cachedClassicPlan != null) {
+                    selectedCapLast = cachedClassicPlan.capLast;
+                    preferredPitch = cachedClassicPlan.pitchForPlacement(Math.max(0, Math.min(4, index)));
+                } else if (pattern == BridgeAimPlanner.Pattern.RECOVERY && cachedRecoveryPlan != null) {
+                    selectedRise = cachedRecoveryPlan.rise;
+                    selectedCapLast = cachedRecoveryPlan.capLast;
+                    preferredPitch = cachedRecoveryPlan.pitchForPlacement(Math.max(0, Math.min(3, index)));
+                }
+            }
             final int faceIndex = pattern == BridgeAimPlanner.Pattern.SPEED
-                    ? speedPlacementFaceIndex(index, capLast) : Math.max(0, index);
+                    ? speedPlacementFaceIndex(index, selectedCapLast) : Math.max(0, index);
             final BridgeAimPlanner.Face target = pattern == BridgeAimPlanner.Pattern.DIRECT
                     ? (hitFace == null ? launchFace : hitFace)
-                    : BridgeAimPlanner.faceFor(launchFace, pattern, faceIndex, Math.max(1, recoveryRise));
+                    : BridgeAimPlanner.faceFor(launchFace, pattern, faceIndex, selectedRise);
             if (target == null) return currentPitch;
 
             Object eyeObject = playerEye(player);
@@ -108,7 +149,7 @@ public final class BridgeAimRuntimeAdapter {
             final BridgeAimPlanner.Vec3 outward = new BridgeAimPlanner.Vec3(launchFace.sx, 0, launchFace.sz);
             final BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(-Math.sin(viewRadians), 0, Math.cos(viewRadians));
             float candidate = BridgeAimPlanner.pitch(eye, target, outward, heading, .5,
-                    currentPitch, reach, new BridgeAimPlanner.Raycaster() {
+                    finite(preferredPitch) ? preferredPitch : currentPitch, reach, new BridgeAimPlanner.Raycaster() {
                 @Override public BridgeAimPlanner.Face raycast(BridgeAimPlanner.Vec3 start,
                                                                 BridgeAimPlanner.Vec3 end) {
                     try {
@@ -140,6 +181,81 @@ public final class BridgeAimRuntimeAdapter {
             case 3: return 4;
             case 4: return 3;
             default: return -1;
+        }
+    }
+
+    /** Apply the original OpeningLedge lateral-drift correction to the in-game camera yaw. */
+    public static synchronized float adjustOpeningYaw(Object player, float laneYaw) {
+        if (player == null || launchFace == null || !finite(laneYaw)) return laneYaw;
+        try {
+            double x = component(player, new String[]{"posX", "field_70165_t"});
+            double y = component(player, new String[]{"posY", "field_70163_u"});
+            double z = component(player, new String[]{"posZ", "field_70161_v"});
+            float currentYaw = (float) component(player, new String[]{"rotationYaw", "field_70177_z"});
+            BridgeAimPlanner.Vec3 velocity = entityVelocity(player);
+            return OpeningLedgePlanner.approachYaw(
+                    new OpeningLedgePlanner.Vec3(x, y, z), currentYaw,
+                    new OpeningLedgePlanner.Vec3(velocity.x, velocity.y, velocity.z),
+                    launchFace.x, launchFace.z, laneYaw, launchFace.sx, launchFace.sz);
+        } catch (Throwable ignored) {
+            return laneYaw;
+        }
+    }
+
+    private static SpeedFinishPlanner.Trajectory captureTrajectory(Object player, float movementYaw,
+                                                                     float incomingPitch, double reach,
+                                                                     BridgeAimPlanner.Face ledge) {
+        if (player == null || ledge == null || !horizontal(ledge)) return null;
+        try {
+            Object rawBox = invokeNoArgs(player, new String[]{"getEntityBoundingBox", "func_174813_aQ"});
+            if (rawBox == null) rawBox = readField(player, new String[]{"boundingBox", "field_70121_D"});
+            if (rawBox == null) return null;
+            SpeedFinishPlanner.Aabb body = new SpeedFinishPlanner.Aabb(
+                    component(rawBox, new String[]{"minX"}), component(rawBox, new String[]{"minY"}),
+                    component(rawBox, new String[]{"minZ"}), component(rawBox, new String[]{"maxX"}),
+                    component(rawBox, new String[]{"maxY"}), component(rawBox, new String[]{"maxZ"}));
+            Object rawEye = playerEye(player);
+            if (rawEye == null) return null;
+            BridgeAimPlanner.Vec3 eye = vector(rawEye);
+            BridgeAimPlanner.Vec3 velocity = entityVelocity(player);
+            BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(
+                    -Math.sin(Math.toRadians(movementYaw)), 0, Math.cos(Math.toRadians(movementYaw)));
+            boolean onGround = false, sprinting = false;
+            Object ground = readField(player, new String[]{"onGround", "field_70122_E"});
+            if (ground instanceof Boolean) onGround = ((Boolean) ground).booleanValue();
+            Object sprint = invokeNoArgs(player, new String[]{"isSprinting", "func_70051_ag"});
+            if (sprint instanceof Boolean) sprinting = ((Boolean) sprint).booleanValue();
+            int touchdown = 0;
+            double floor = ledge.y + 2.0;
+            if (!onGround) {
+                double feet = body.minY, vy = velocity.y;
+                while (touchdown < 12 && feet > floor) {
+                    feet += vy;
+                    vy = (vy - .08) * .98;
+                    touchdown++;
+                }
+                if (feet > floor) return null;
+            }
+            BridgeAimPlanner.Vec3[] eyes = new BridgeAimPlanner.Vec3[touchdown + 4];
+            SpeedFinishPlanner.Aabb[] bodies = new SpeedFinishPlanner.Aabb[touchdown + 4];
+            eyes[0] = eye; bodies[0] = body;
+            BridgeAimPlanner.Vec3 v = velocity;
+            for (int tick = 1; tick < eyes.length; tick++) {
+                double acceleration = tick > touchdown ? .098 : (sprinting ? .02548 : .0196);
+                BridgeAimPlanner.Vec3 input = heading.multiply(-acceleration);
+                BridgeAimPlanner.Vec3 step = v.add(input);
+                if (tick >= touchdown) {
+                    step = new BridgeAimPlanner.Vec3(step.x, floor - bodies[tick - 1].minY, step.z);
+                }
+                eyes[tick] = eyes[tick - 1].add(step);
+                bodies[tick] = bodies[tick - 1].offset(step.x, step.y, step.z);
+                double drag = tick > touchdown ? .546 : .91;
+                v = new BridgeAimPlanner.Vec3(step.x * drag, (step.y - .08) * .98, step.z * drag);
+            }
+            return new SpeedFinishPlanner.Trajectory(ledge, eyes, bodies, heading,
+                    touchdown, reach, .5f, 4.0f, incomingPitch);
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 
