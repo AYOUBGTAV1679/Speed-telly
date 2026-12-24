@@ -39,6 +39,7 @@ public final class CameraControlConformanceTest {
         testOpeningLedgeExposedFaceAim();
         testRuntimeCapturesPlayerTrajectory();
         testRuntimeOpeningAimUsesCollisionGeometry();
+        testRuntimeOpeningRunwayDecisionAndSetupInput();
         System.out.println("CameraControlConformanceTest: PASS");
     }
 
@@ -223,6 +224,22 @@ public final class CameraControlConformanceTest {
         assertFinite("OpeningLedge runtime pitch", aim[1]);
         if (!(aim[1] < 0.0f))
             throw new AssertionError("OpeningLedge must raise the camera above the collision hit point before the opener stroke.");
+        BridgeAimRuntimeAdapter.reset();
+    }
+
+    private static void testRuntimeOpeningRunwayDecisionAndSetupInput() {
+        BridgeAimRuntimeAdapter.reset();
+        MockAimMinecraft mc = new MockAimMinecraft();
+        MockAimPlayer player = new MockAimPlayer();
+        player.posY = 4.0;
+        player.posZ = .5;
+        BridgeAimRuntimeAdapter.begin(mc,player,"OPENING",0.0f);
+        boolean shouldJump = BridgeAimRuntimeAdapter.openingShouldJumpNow(mc,player,0.0f,.465);
+        if (!shouldJump)
+            throw new AssertionError("OpeningLedge runtime should select the immediate jump inside its one-block edge window.");
+        int setupInput = BridgeAimRuntimeAdapter.openingSetupAirInput(player);
+        if (setupInput < -1 || setupInput > 1)
+            throw new AssertionError("OpeningLedge runtime setup input must be -1, 0 or 1.");
         BridgeAimRuntimeAdapter.reset();
     }
 
