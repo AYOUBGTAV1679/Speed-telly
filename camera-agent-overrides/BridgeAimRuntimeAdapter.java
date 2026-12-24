@@ -25,6 +25,8 @@ public final class BridgeAimRuntimeAdapter {
     private static SpeedFinishPlanner.RecoveryPlan cachedRecoveryPlan;
     private static int cachedPlanIndex = -1;
     private static double cachedPlanFrameTick;
+    private static float openingYawOffset;
+    private static boolean openingYawOffsetReady;
 
     private BridgeAimRuntimeAdapter() { }
 
@@ -38,6 +40,8 @@ public final class BridgeAimRuntimeAdapter {
         cachedRecoveryPlan = null;
         cachedPlanIndex = -1;
         cachedPlanFrameTick = 0.0;
+        openingYawOffset = 0.0f;
+        openingYawOffsetReady = false;
     }
 
     /**
@@ -46,6 +50,13 @@ public final class BridgeAimRuntimeAdapter {
      * stores the takeoff block and face once instead of re-learning them mid-turn.
      */
     public static synchronized void begin(Object minecraft, Object player, String patternName) {
+        float laneYaw = Float.NaN;
+        try { if (player != null) laneYaw = (float)component(player,new String[]{"rotationYaw","field_70177_z"}); }
+        catch (Throwable ignored) { }
+        begin(minecraft, player, patternName, laneYaw);
+    }
+
+    public static synchronized void begin(Object minecraft, Object player, String patternName, float openingLaneYaw) {
         reset();
         activePattern = parsePattern(patternName);
         launchCaptureAttempted = true;
@@ -53,6 +64,29 @@ public final class BridgeAimRuntimeAdapter {
         try {
             BridgeAimPlanner.Face face = faceFromHit(playerRayTrace(player, interactionRange(minecraft, player)));
             if (horizontal(face)) launchFace = face;
+            else if ("OPENING".equalsIgnoreCase(patternName) && face != null && finite(openingLaneYaw)) {
+                // OpeningLedge is a side face along the chosen runway. If the
+                // initial crosshair sampled the top, recover that side from the
+                // actual approach heading rather than learning a later moving hit.
+                double radians = Math.toRadians(openingLaneYaw);
+                double dx = -Math.sin(radians), dz = Math.cos(radians);
+                int sx = Math.abs(dx) >= Math.abs(dz) ? (dx >= 0 ? 1 : -1) : 0;
+                int sz = sx == 0 ? (dz >= 0 ? 1 : -1) : 0;
+                launchFace = new BridgeAimPlanner.Face(face.x, face.y, face.z, sx, 0, sz);
+            }
+            if ("OPENING".equalsIgnoreCase(patternName) && horizontal(launchFace) && finite(openingLaneYaw)) {
+                double x=component(player,new String[]{"posX","field_70165_t"});
+                double y=component(player,new String[]{"posY","field_70163_u"});
+                double z=component(player,new String[]{"posZ","field_70161_v"});
+                float currentYaw=(float)component(player,new String[]{"rotationYaw","field_70177_z"});
+                BridgeAimPlanner.Vec3 velocity=entityVelocity(player);
+                float corrected=OpeningLedgePlanner.approachYaw(
+                        new OpeningLedgePlanner.Vec3(x,y,z),currentYaw,
+                        new OpeningLedgePlanner.Vec3(velocity.x,velocity.y,velocity.z),
+                        launchFace.x,launchFace.z,openingLaneYaw,launchFace.sx,launchFace.sz);
+                openingYawOffset=corrected-openingLaneYaw;
+                openingYawOffsetReady=true;
+            }
         } catch (Throwable ignored) {
             // Keep the capture locked; a later FRAME must not bind a face after yaw moved.
         }
@@ -421,20 +455,25 @@ public final class BridgeAimRuntimeAdapter {
 
     /** Apply the original OpeningLedge lateral-drift correction to the in-game camera yaw. */
     public static synchronized float adjustOpeningYaw(Object player, float laneYaw) {
-        if (player == null || launchFace == null || !finite(laneYaw)) return laneYaw;
+        if (!finite(laneYaw)) return laneYaw;
+        if (openingYawOffsetReady) return laneYaw + openingYawOffset;
+        // Compatibility path for callers that did not provide the approach yaw
+        // during SEGMENT setup. Cache once; never recalculate every render sample.
+        if (player == null || launchFace == null) return laneYaw;
         try {
-            double x = component(player, new String[]{"posX", "field_70165_t"});
-            double y = component(player, new String[]{"posY", "field_70163_u"});
-            double z = component(player, new String[]{"posZ", "field_70161_v"});
-            float currentYaw = (float) component(player, new String[]{"rotationYaw", "field_70177_z"});
-            BridgeAimPlanner.Vec3 velocity = entityVelocity(player);
-            return OpeningLedgePlanner.approachYaw(
-                    new OpeningLedgePlanner.Vec3(x, y, z), currentYaw,
-                    new OpeningLedgePlanner.Vec3(velocity.x, velocity.y, velocity.z),
-                    launchFace.x, launchFace.z, laneYaw, launchFace.sx, launchFace.sz);
-        } catch (Throwable ignored) {
-            return laneYaw;
-        }
+            double x=component(player,new String[]{"posX","field_70165_t"});
+            double y=component(player,new String[]{"posY","field_70163_u"});
+            double z=component(player,new String[]{"posZ","field_70161_v"});
+            float currentYaw=(float)component(player,new String[]{"rotationYaw","field_70177_z"});
+            BridgeAimPlanner.Vec3 velocity=entityVelocity(player);
+            float corrected=OpeningLedgePlanner.approachYaw(
+                    new OpeningLedgePlanner.Vec3(x,y,z),currentYaw,
+                    new OpeningLedgePlanner.Vec3(velocity.x,velocity.y,velocity.z),
+                    launchFace.x,launchFace.z,laneYaw,launchFace.sx,launchFace.sz);
+            openingYawOffset=corrected-laneYaw;
+            openingYawOffsetReady=true;
+            return corrected;
+        } catch(Throwable ignored) { return laneYaw; }
     }
 
     private static SpeedFinishPlanner.Trajectory captureTrajectory(Object player, float movementYaw,
