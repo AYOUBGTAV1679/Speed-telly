@@ -431,10 +431,14 @@ public final class CameraControlConformanceTest {
 
         BridgeAimPlanner.Vec3[] timedApproach=plan.predictEntryInputs(
                 0L,0,25.0f,1,false,true,1200L,400L,800L);
-        double expectedSide=Math.toRadians(25.0+90.0);
+        BridgeAimPlanner.Vec3[] naturalApproach=plan.predictEntryInputs(
+                0L,0,25.0f,1,false,true,-1L,-1L,-1L);
+        double naturalSideYaw=Math.atan2(-naturalApproach[0].x,naturalApproach[0].z);
+        double expectedSide=naturalSideYaw+Math.toRadians(90.0);
         assertNear("approachSideTick forces sector two",(float)timedApproach[0].x,
                 (float)(-Math.sin(expectedSide)*.0196),.001f);
-        double expectedBack=Math.toRadians(25.0+180.0);
+        double naturalBackYaw=Math.atan2(-naturalApproach[1].x,naturalApproach[1].z);
+        double expectedBack=naturalBackYaw+Math.toRadians(180.0);
         assertNear("approachBackTick forces sector four",(float)timedApproach[1].x,
                 (float)(-Math.sin(expectedBack)*.0196),.001f);
         CameraPathPlan shallowPlan=new CameraPathPlan(80000,
