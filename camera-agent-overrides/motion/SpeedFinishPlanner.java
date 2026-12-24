@@ -299,13 +299,15 @@ public final class SpeedFinishPlanner {
         public final ClassicPlan look;
         public final int earlyCoast,coastDelay,lateCoast,brake,landingTicks;
         public final double launchReserve,sideCost,landingAdvance,landingSpeed,cost;
+        public final int strafeSign;
         ClassicSearchResult(Trajectory trajectory,ClassicPlan look,int earlyCoast,int coastDelay,
                 int lateCoast,int brake,int landingTicks,double launchReserve,double sideCost,
-                double landingAdvance,double landingSpeed,double cost) {
+                double landingAdvance,double landingSpeed,double cost,int strafeSign) {
             this.trajectory=trajectory;this.look=look;this.earlyCoast=earlyCoast;
             this.coastDelay=coastDelay;this.lateCoast=lateCoast;this.brake=brake;
             this.landingTicks=landingTicks;this.launchReserve=launchReserve;this.sideCost=sideCost;
             this.landingAdvance=landingAdvance;this.landingSpeed=landingSpeed;this.cost=cost;
+            this.strafeSign=strafeSign;
         }
     }
 
@@ -363,7 +365,7 @@ public final class SpeedFinishPlanner {
             if(error<bestError) {
                 bestError=error;
                 best=new ClassicSearchResult(model,look,earlyCoast,coastDelay,lateCoast,brake,
-                        model.touchdown,launchMargin,sideCost,advance,speed,error);
+                        model.touchdown,launchMargin,sideCost,advance,speed,error,config.strafeSign);
             }
         }
         return best;
