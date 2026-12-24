@@ -382,7 +382,7 @@ public final class BridgeAimRuntimeAdapter {
                 for (Method method:c.getDeclaredMethods()) {
                     Class<?>[] p=method.getParameterTypes();
                     if(p.length==2 && p[0].isInstance(world) && p[1].isInstance(clickedPos)
-                            && (method.getName().equals("isReplaceable") || method.getName().equals("func_176200_f")
+                            && (method.getName().equals("isReplaceable") || method.getName().equals("func_176200_f") || method.getName().equals("func_149688_o")
                                 || method.getName().equals("a"))) {
                         try {method.setAccessible(true);Object value=method.invoke(block,world,clickedPos);
                             if(value instanceof Boolean)replaceable=((Boolean)value).booleanValue();}catch(Throwable ignored){}
@@ -461,13 +461,21 @@ public final class BridgeAimRuntimeAdapter {
             int touchdown = 0;
             double floor = ledge.y + 2.0;
             if (!onGround) {
-                double feet = body.minY, vy = velocity.y;
-                while (touchdown < 12 && feet > floor) {
-                    feet += vy;
+                // Exact FlatBridge.ticksToFloor(): count only a descending
+                // crossing of the ledge floor plane, never an ascending pass.
+                double feetY = component(player, new String[]{"posY", "field_70163_u"});
+                double vy = velocity.y;
+                boolean crossed = false;
+                for (int tick = 1; tick <= 20; tick++) {
+                    feetY += vy;
+                    if (vy < 0 && feetY <= floor) {
+                        touchdown = tick;
+                        crossed = true;
+                        break;
+                    }
                     vy = (vy - .08) * .98;
-                    touchdown++;
                 }
-                if (feet > floor) return null;
+                if (!crossed || touchdown > 12) return null;
             }
             BridgeAimPlanner.Vec3[] eyes = new BridgeAimPlanner.Vec3[touchdown + 4];
             SpeedFinishPlanner.Aabb[] bodies = new SpeedFinishPlanner.Aabb[touchdown + 4];
