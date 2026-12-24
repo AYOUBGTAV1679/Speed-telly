@@ -79,6 +79,7 @@ public final class SpeedTellyForge {
         SprintBridge.frameLook(mc,event.renderTickTime);
         TraceLog.frame(mc,event.renderTickTime);
         MovementKeys.update(mc);
+        if (SprintBridge.controlsLook()) SprintBridge.resetMousePath();
         // Keep the adapter installed in normal play as well as during an
         // automated stroke, so manual mouse input uses the shared TurnPath.
         // It wraps whichever helper is active, including OptiFine replacements.
