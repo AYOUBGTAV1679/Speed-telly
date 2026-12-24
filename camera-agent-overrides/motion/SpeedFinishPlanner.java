@@ -129,7 +129,7 @@ public final class SpeedFinishPlanner {
             int[] order=capLast?new int[]{0,1,2,3,4}:new int[]{0,1,2,4,3};
             int end=t.touchdown-1;
             BridgeAimPlanner.Face supportFace=speedFace(t,capLast?3:2);
-            if(supports(t.bodies[end],supportFace))end++;
+            if(supports(t.bodies[end],supportFace,t.ledge.y))end++;
             int start=first-1, span=end-start+1;
             if(span<order.length||end>=t.eyes.length)continue;
             Window[][] ranges=new Window[order.length][span];
@@ -207,8 +207,8 @@ public final class SpeedFinishPlanner {
 
     private static ClassicPlan classicLook(Trajectory t,int entryTicks,boolean capLast,boolean allowLanding,boolean fourthBlock) {
         int[] order=capLast?new int[]{0,1,2,3,4}:new int[]{0,1,2,4,3};
-        boolean supported=t.touchdown>0&&(supports(t.bodies[t.touchdown-1],speedFace(t,2))
-                ||capLast&&supports(t.bodies[t.touchdown-1],speedFace(t,3)));
+        boolean supported=t.touchdown>0&&(supports(t.bodies[t.touchdown-1],speedFace(t,2),t.ledge.y)
+                ||capLast&&supports(t.bodies[t.touchdown-1],speedFace(t,3),t.ledge.y));
         int limit=t.touchdown+(allowLanding&&supported?1:0);
         int firstTick=entryTicks==0?2:entryTicks-1, earliest=entryTicks==0?0:firstTick;
         if(limit-earliest<order.length||limit>t.eyes.length)return null;
@@ -294,7 +294,7 @@ public final class SpeedFinishPlanner {
         if(t.touchdown<start+3||t.touchdown>12)return null;
         int end=t.touchdown-1;
         BridgeAimPlanner.Face support=BridgeAimPlanner.faceFor(t.ledge,BridgeAimPlanner.Pattern.RECOVERY,2,rise);
-        if(supports(t.bodies[end].expand(-.08,0,-.08),support))end++;
+        if(supports(t.bodies[end].expand(-.08,0,-.08),support,t.ledge.y))end++;
         if(end>=t.eyes.length)return null;
         Window[][] faces=new Window[4][end+1];
         for(int i=0;i<4;i++) {
@@ -383,8 +383,8 @@ public final class SpeedFinishPlanner {
     private static double sightTravel(RecoveryPlan r,float incoming) {
         return r.pitch[r.pitch.length-1]-r.pitch[0]+.2*Math.abs(r.pitch[0]-incoming);
     }
-    private static boolean supports(Aabb box,BridgeAimPlanner.Face face) {
-        return box.supports(face.destinationX(),face.destinationY(),face.destinationZ(),face.y);
+    private static boolean supports(Aabb box,BridgeAimPlanner.Face face,int ledgeY) {
+        return box.supports(face.destinationX(),face.destinationY(),face.destinationZ(),ledgeY);
     }
     private static BridgeAimPlanner.Face speedFace(Trajectory t,int index) {
         return BridgeAimPlanner.faceFor(t.ledge,BridgeAimPlanner.Pattern.SPEED,index,1);
