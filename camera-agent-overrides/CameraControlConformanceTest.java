@@ -40,6 +40,7 @@ public final class CameraControlConformanceTest {
         testOpeningLedgeRunwayAndSetupPlanning();
         testOpeningLedgeDescendingInput();
         testOpeningLandingSightAndLookDown();
+        testOpeningRunwayHandoffAndApproach();
         testOpeningLedgeExposedFaceAim();
         testRuntimeCapturesPlayerTrajectory();
         testRuntimeOpeningAimUsesCollisionGeometry();
@@ -526,6 +527,57 @@ public final class CameraControlConformanceTest {
         float descending=plan.openingGroundPitchAt(4000,20.0f);
         if(!(descending>20.0f&&descending<=sight.pitch+.01f))
             throw new AssertionError("Opening look-down must ease toward the predicted landing sight.");
+    }
+
+    private static void testOpeningRunwayHandoffAndApproach() {
+        final OpeningLedgePlanner.Block ledge=new OpeningLedgePlanner.Block(0,4,0);
+        final OpeningLedgePlanner.Runway runway=new OpeningLedgePlanner.Runway(ledge,0,1);
+        final OpeningLedgePlanner.Surface footing=new OpeningLedgePlanner.Surface(ledge,5.0);
+        OpeningLedgePlanner.SurfaceProbe probe=new OpeningLedgePlanner.SurfaceProbe() {
+            @Override public OpeningLedgePlanner.Surface supportAt(
+                    OpeningLedgePlanner.Vec3 point,OpeningLedgePlanner.Surface previous,double maxStep) {
+                if(point.z<.0||point.z>1.0)return null;
+                return new OpeningLedgePlanner.Surface(new OpeningLedgePlanner.Block(0,4,0),5.0);
+            }
+            @Override public boolean faceOpen(OpeningLedgePlanner.Block block,int outX,int outZ) { return true; }
+        };
+        if(!OpeningLedgePlanner.runwayContinues(footing,
+                new OpeningLedgePlanner.Vec3(.5,5.0,.25),0.0f,probe))
+            throw new AssertionError("Opening runway should continue on directly supported rear sample.");
+        if(!OpeningLedgePlanner.runwayContinues(footing,
+                new OpeningLedgePlanner.Vec3(1.1,5.0,.25),0.0f,probe))
+            throw new AssertionError("Opening cardinal lane should tolerate a side-overhang when inner strip remains supported.");
+        if(OpeningLedgePlanner.runwayContinues(footing,
+                new OpeningLedgePlanner.Vec3(1.1,5.0,.25),12.0f,probe))
+            throw new AssertionError("Diagonal lane must not use cardinal-only side-overhang fallback.");
+
+        OpeningLedgePlanner.PlayerState player=new OpeningLedgePlanner.PlayerState(
+                new OpeningLedgePlanner.Vec3(.5,5.0,.5),
+                new OpeningLedgePlanner.Vec3(.0,0,.1),
+                new OpeningLedgePlanner.Aabb(.2,5,.2,.8,6.8,.8),
+                0.0f,.6,.6,.1,0,true);
+        OpeningLedgePlanner.Runway resolved=OpeningLedgePlanner.atTakeoff(
+                ledge,player,runway,false,false,probe);
+        if(resolved.outwardZ!=1||resolved.outwardX!=0)
+            throw new AssertionError("At-takeoff must retain the planned runway face when still supported.");
+
+        final BridgeAimPlanner.Face face=new BridgeAimPlanner.Face(0,4,0,0,0,1);
+        boolean can=OpeningLedgePlanner.canApproach(runway,
+                new OpeningLedgePlanner.Vec3(.5,6.62,-3.0),0.0f,
+                new OpeningLedgePlanner.LocalBox[]{new OpeningLedgePlanner.LocalBox(0,0,0,1,1,1)},
+                5.0,new OpeningLedgePlanner.Raycaster() {
+                    @Override public OpeningLedgePlanner.Hit raycast(
+                            OpeningLedgePlanner.Vec3 start,OpeningLedgePlanner.Vec3 end) {
+                        return new OpeningLedgePlanner.Hit(face,new OpeningLedgePlanner.Vec3(.5,4.5,1.0));
+                    }
+                },new OpeningLedgePlanner.PlacementValidator() {
+                    @Override public boolean canPlace(OpeningLedgePlanner.Hit hit,boolean live) { return true; }
+                });
+        if(!can)throw new AssertionError("Opening canApproach must accept a valid preview face.");
+        if(OpeningLedgePlanner.canApproach(runway,new OpeningLedgePlanner.Vec3(.5,6.62,-3),
+                180.0f,new OpeningLedgePlanner.LocalBox[]{new OpeningLedgePlanner.LocalBox(0,0,0,1,1,1)},
+                5.0,null,null))
+            throw new AssertionError("Opening canApproach must reject approach from behind the ledge.");
     }
 
     private static void testOpeningLedgeDescendingInput() {
