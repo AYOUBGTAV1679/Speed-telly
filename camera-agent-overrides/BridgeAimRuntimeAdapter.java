@@ -555,12 +555,10 @@ public final class BridgeAimRuntimeAdapter {
             if(!setupReady&&OpeningLedgePlanner.runwayContinues(surface,rear,laneYaw,probe))
                 return "WAIT";
 
+            // A null planned runway is meaningful: SprintBridge passes null
+            // when it did not elect to follow the preview lane. Do not promote
+            // a crosshair fallback into a fake runway-end constraint.
             OpeningLedgePlanner.Runway runwayEnd=plannedOpeningRunway;
-            if(runwayEnd==null&&launchFace!=null&&horizontal(launchFace)) {
-                runwayEnd=new OpeningLedgePlanner.Runway(
-                        new OpeningLedgePlanner.Block(launchFace.x,launchFace.y,launchFace.z),
-                        launchFace.sx,launchFace.sz);
-            }
             boolean runwayPartial=runwayEnd!=null&&!isFullCube(world,new BridgeAimPlanner.Face(
                     runwayEnd.ledge.x,runwayEnd.ledge.y,runwayEnd.ledge.z,
                     runwayEnd.outwardX,0,runwayEnd.outwardZ));
