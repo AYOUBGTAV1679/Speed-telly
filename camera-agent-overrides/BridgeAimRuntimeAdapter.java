@@ -370,7 +370,8 @@ public final class BridgeAimRuntimeAdapter {
     }
 
     private static Object worldOf(Object minecraft) {
-        return readField(minecraft, new String[]{"theWorld", "field_71441_e"});
+        try { return readField(minecraft, new String[]{"theWorld", "field_71441_e"}); }
+        catch (Throwable ignored) { return null; }
     }
 
     /**
