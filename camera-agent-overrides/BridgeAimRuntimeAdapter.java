@@ -436,6 +436,49 @@ public final class BridgeAimRuntimeAdapter {
         }
     }
 
+    /** Live source OpeningLedge.canApproach() preview with 1.8.9 collision boxes. */
+    public static synchronized boolean openingCanApproach(Object minecraft,Object player,float approachYaw) {
+        if(minecraft==null||player==null||launchFace==null||!horizontal(launchFace)||!finite(approachYaw))return false;
+        try {
+            Object world=worldOf(minecraft),eyeObject=playerEye(player);
+            if(world==null||eyeObject==null)return false;
+            BridgeAimPlanner.Vec3 eye=vector(eyeObject);
+            final List<OpeningLedgePlanner.LocalBox> shape=collisionShape(world,player,launchFace);
+            if(shape.isEmpty())return false;
+            final double reach=interactionRange(minecraft,player);
+            final Object[] lastRawHit=new Object[1];
+            return OpeningLedgePlanner.canApproach(
+                    new OpeningLedgePlanner.Runway(
+                            new OpeningLedgePlanner.Block(launchFace.x,launchFace.y,launchFace.z),
+                            launchFace.sx,launchFace.sz),
+                    new OpeningLedgePlanner.Vec3(eye.x,eye.y,eye.z),approachYaw,
+                    shape.toArray(new OpeningLedgePlanner.LocalBox[shape.size()]),reach,
+                    new OpeningLedgePlanner.Raycaster() {
+                        @Override public OpeningLedgePlanner.Hit raycast(OpeningLedgePlanner.Vec3 start,
+                                                                          OpeningLedgePlanner.Vec3 end) {
+                            try {
+                                Object raw=worldRayTrace(world,
+                                        new BridgeAimPlanner.Vec3(start.x,start.y,start.z),
+                                        new BridgeAimPlanner.Vec3(end.x,end.y,end.z));
+                                lastRawHit[0]=raw;
+                                BridgeAimPlanner.Face face=faceFromHit(raw);
+                                Object hitVector=readField(raw,new String[]{"hitVec","field_72307_f"});
+                                if(hitVector==null)hitVector=invokeNoArgs(raw,new String[]{"getHitVec"});
+                                if(face==null||hitVector==null)return null;
+                                BridgeAimPlanner.Vec3 point=vector(hitVector);
+                                return new OpeningLedgePlanner.Hit(face,
+                                        new OpeningLedgePlanner.Vec3(point.x,point.y,point.z));
+                            } catch(Throwable ignored) { return null; }
+                        }
+                    },new OpeningLedgePlanner.PlacementValidator() {
+                        @Override public boolean canPlace(OpeningLedgePlanner.Hit hit,boolean requestedLive) {
+                            try { return canPlaceOpening(world,player,hit,lastRawHit[0],requestedLive,reach); }
+                            catch(Throwable ignored) { return false; }
+                        }
+                    });
+        } catch(Throwable ignored) { return false; }
+    }
+
     private static BridgeAimPlanner.Vec3 lookVector(float pitch,float yaw,double reach) {
         double p=Math.toRadians(pitch),y=Math.toRadians(yaw);
         double cp=Math.cos(p);
