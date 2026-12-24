@@ -66,7 +66,7 @@ $commands = @'
                                 openingMode ? "OPENING" : flatMode ? "FLAT" : "SPEED", initialLaneYaw);
                         if (openingMode && player != null) {
                             float approachYaw = BridgeAimRuntimeAdapter.adjustOpeningYaw(player, initialLaneYaw);
-                            int ticksAhead = (int)Math.max(0, Math.min(40, Math.round(total / 400.0)));
+                            int ticksAhead = (int)Math.max(0, Math.min(40, Math.round(backEnd / 400.0)));
                             openerAim.set(BridgeAimRuntimeAdapter.openingAim(
                                     aimMinecraft, player, approachYaw, .5, 1.5, ticksAhead, false));
                         }
@@ -89,7 +89,7 @@ $commands = @'
                 if (correctedTurn >= 180.0f) correctedTurn -= 360.0f;
                 if (correctedTurn < -180.0f) correctedTurn += 360.0f;
                 turn = correctedTurn;
-                endPitch = target[1];
+                middlePitch = target[1];
             }
             cameraPath = new CameraPathPlan(total, backStart, backEnd, forwardStart, forwardEnd,
                     baseYaw, turn, startPitch, middlePitch, endPitch, mix, centered, rhythm,
