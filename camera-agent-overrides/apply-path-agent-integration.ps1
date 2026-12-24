@@ -172,8 +172,12 @@ $commands = @'
             });
             if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
             if (failure.get() != null) return "ERR " + safe(failure.get());
+            int[] motionPlan = BridgeAimRuntimeAdapter.classicMotionPlan();
+            String motionSuffix = motionPlan == null ? "" : String.format(java.util.Locale.ROOT,
+                    " PLAN %d %d %d %d %d", motionPlan[0], motionPlan[1], motionPlan[2],
+                    motionPlan[3], motionPlan[4]);
             return "POSE " + String.format(java.util.Locale.ROOT, "%.6f %.6f", appliedYaw.get().floatValue(), appliedPitch.get().floatValue())
-                    + (mouseInstallFailed ? " WARN" : " APPLIED");
+                    + (mouseInstallFailed ? " WARN" : " APPLIED") + motionSuffix;
         }
         if (p.length == 4 && "OPENING_AIM".equalsIgnoreCase(p[0])) {
             final float requestedBackYaw = Float.parseFloat(p[1]);
@@ -308,9 +312,14 @@ $newMethods = @'
             max(-1, min(1, int(strafe_sign))))
         response = self.command(command)
         parts = response.split()
+        self.last_motion_plan = None
         if len(parts) >= 4 and parts[0] == "POSE":
             yaw, pitch = float(parts[1]), float(parts[2])
-            if parts[3] == "WARN": self.warning = "MouseHelper suppression warning"
+            if parts[3] == "WARN":
+                self.warning = "MouseHelper suppression warning"
+            plan_at = 5 if parts[3] == "WARN" else 4
+            if len(parts) >= plan_at + 6 and parts[plan_at] == "PLAN":
+                self.last_motion_plan = tuple(int(value) for value in parts[plan_at + 1:plan_at + 6])
             return yaw, pitch
         raise RuntimeError("Camera Agent frame: " + response)
 
