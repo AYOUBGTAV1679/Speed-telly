@@ -38,6 +38,7 @@ public final class CameraControlConformanceTest {
         testSpeedFinishWindowAndTrajectory();
         testOpeningLedgeApproachYaw();
         testOpeningLedgeRunwayAndSetupPlanning();
+        testOpeningLedgeDescendingInput();
         testOpeningLedgeExposedFaceAim();
         testRuntimeCapturesPlayerTrajectory();
         testRuntimeOpeningAimUsesCollisionGeometry();
@@ -485,6 +486,15 @@ public final class CameraControlConformanceTest {
                     }
                 });
         if (!jump) throw new AssertionError("OpeningLedge should trigger the setup jump inside the final one-block edge window.");
+    }
+
+    private static void testOpeningLedgeDescendingInput() {
+        int input = OpeningLedgePlanner.descendingInput(8,-.22,.265,.465,.295,true);
+        if (input < -1 || input > 1)
+            throw new AssertionError("OpeningLedge descending input must be a vanilla forward/neutral/back key.");
+        int shortFlight = OpeningLedgePlanner.descendingInput(1,-.22,.265,.465,.295,true);
+        if (shortFlight != 1)
+            throw new AssertionError("OpeningLedge must keep forward input when fewer than two descent ticks remain.");
     }
 
     private static void testOpeningLedgeExposedFaceAim() {
