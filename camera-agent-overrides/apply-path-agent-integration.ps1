@@ -557,7 +557,8 @@ $py = $py.Replace('            if "jump" and now >= jump_off: self.press("jump",
             elif opening_descending_active:
                 opening_descending_active = False
                 opening_descending_key = 2
-            handoff_gate = opening_descending_sent or (opening_short_slab and opening_setup_done)
+            handoff_gate = ((not opening_short_slab and not opening_planned_setup)
+                            or opening_descending_sent or (opening_short_slab and opening_setup_done))
             if is_opening and jump and handoff_gate and not opening_handoff_ready and not opening_handoff_invalid and now >= opening_handoff_next:
                 handoff = self.camera.opening_takeoff_handoff(approach_yaw, 0.465)
                 opening_handoff_next = now + 0.05
