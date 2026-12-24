@@ -246,7 +246,14 @@ public final class BridgeAimRuntimeAdapter {
     public static synchronized float[] openingAim(Object minecraft, Object player,
                                                    float backYaw, double preferredHeight,
                                                    boolean live) {
-        if (minecraft == null || player == null || launchFace == null || !horizontal(launchFace))
+        return openingAim(minecraft, player, backYaw, preferredHeight, 1.5, live);
+    }
+
+    public static synchronized float[] openingAim(Object minecraft, Object player,
+                                                   float backYaw, double preferredHeight,
+                                                   double openingLift, boolean live) {
+        if (minecraft == null || player == null || launchFace == null || !horizontal(launchFace)
+                || !finite((float)openingLift))
             return null;
         try {
             Object world = readField(minecraft, new String[]{"theWorld", "field_71441_e"});
@@ -284,10 +291,30 @@ public final class BridgeAimRuntimeAdapter {
                             catch (Throwable ignored) { return false; }
                         }
                     });
-            return aim == null ? null : new float[]{aim.yaw, aim.pitch};
+            if (aim == null) return null;
+            // SprintBridge raises the camera above the exact visible collision
+            // point before beginning the opener stroke. Preserve that look point
+            // instead of stopping on the block's contact point.
+            BridgeAimPlanner.Vec3 ray = lookVector(aim.pitch, aim.yaw, reach);
+            Object elevatedHit = worldRayTrace(world, eye, eye.add(ray));
+            Object hitVector = readField(elevatedHit, new String[]{"hitVec", "field_72307_f"});
+            if (hitVector == null) hitVector = invokeNoArgs(elevatedHit, new String[]{"getHitVec"});
+            if (hitVector == null) return null;
+            BridgeAimPlanner.Vec3 contact = vector(hitVector);
+            double highY = contact.y + openingLift;
+            double dx = contact.x - eye.x, dz = contact.z - eye.z;
+            float raisedPitch = (float)Math.toDegrees(Math.atan2(-(highY-eye.y),Math.sqrt(dx*dx+dz*dz)));
+            return finite(raisedPitch) ? new float[]{aim.yaw, raisedPitch} : null;
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private static BridgeAimPlanner.Vec3 lookVector(float pitch,float yaw,double reach) {
+        double p=Math.toRadians(pitch),y=Math.toRadians(yaw);
+        double cp=Math.cos(p);
+        return new BridgeAimPlanner.Vec3(-Math.sin(y)*cp*reach,-Math.sin(p)*reach,
+                Math.cos(y)*cp*reach);
     }
 
     private static List<OpeningLedgePlanner.LocalBox> collisionShape(Object world, Object player,
