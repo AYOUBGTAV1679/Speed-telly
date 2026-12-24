@@ -118,6 +118,7 @@ public final class BridgeAimRuntimeAdapter {
             // order; recovery uses the selected rise from SpeedFinish.Recovery.
             int selectedRise = Math.max(1, recoveryRise);
             boolean selectedCapLast = capLast;
+            BridgeAimPlanner.Pattern targetPattern = pattern;
             float preferredPitch = currentPitch;
             if (pattern == BridgeAimPlanner.Pattern.SPEED || pattern == BridgeAimPlanner.Pattern.RECOVERY) {
                 if (cachedTrajectory == null || cachedPlanIndex < 0) {
@@ -131,17 +132,22 @@ public final class BridgeAimRuntimeAdapter {
                 if (pattern == BridgeAimPlanner.Pattern.SPEED && cachedClassicPlan != null) {
                     selectedCapLast = cachedClassicPlan.capLast;
                     preferredPitch = cachedClassicPlan.pitchAt(Math.max(0.0, frameTick) + Math.max(0, leadTicks));
-                } else if (pattern == BridgeAimPlanner.Pattern.RECOVERY && cachedRecoveryPlan != null) {
+                } else if ((pattern == BridgeAimPlanner.Pattern.RECOVERY
+                        || pattern == BridgeAimPlanner.Pattern.SPEED && cachedClassicPlan == null)
+                        && cachedRecoveryPlan != null) {
+                    // A SpeedFinish recovery is the original fallback when no five-face
+                    // Classic look can be fitted into the predicted airborne window.
+                    targetPattern = BridgeAimPlanner.Pattern.RECOVERY;
                     selectedRise = cachedRecoveryPlan.rise;
                     selectedCapLast = cachedRecoveryPlan.capLast;
                     preferredPitch = cachedRecoveryPlan.pitchAt(Math.max(0.0, frameTick) + Math.max(0, leadTicks));
                 }
             }
-            final int faceIndex = pattern == BridgeAimPlanner.Pattern.SPEED
+            final int faceIndex = targetPattern == BridgeAimPlanner.Pattern.SPEED
                     ? speedPlacementFaceIndex(index, selectedCapLast) : Math.max(0, index);
-            final BridgeAimPlanner.Face target = pattern == BridgeAimPlanner.Pattern.DIRECT
+            final BridgeAimPlanner.Face target = targetPattern == BridgeAimPlanner.Pattern.DIRECT
                     ? (hitFace == null ? launchFace : hitFace)
-                    : BridgeAimPlanner.faceFor(launchFace, pattern, faceIndex, selectedRise);
+                    : BridgeAimPlanner.faceFor(launchFace, targetPattern, faceIndex, selectedRise);
             if (target == null) return currentPitch;
 
             Object eyeObject = playerEye(player);
