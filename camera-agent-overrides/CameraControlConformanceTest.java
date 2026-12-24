@@ -375,6 +375,12 @@ public final class CameraControlConformanceTest {
         }
         SpeedFinishPlanner.Trajectory trajectory = new SpeedFinishPlanner.Trajectory(
                 ledge, eyes, bodies, heading, 7, 4.5, .5f, 4.0f, 20.0f);
+        assertNear("SpeedFinish sight fraction input", trajectory.sightFraction, .5f, .001f);
+        assertNear("SpeedFinish preferred dip input", trajectory.preferredDip, 4.0f, .001f);
+        SpeedFinishPlanner.Trajectory tunedTrajectory = new SpeedFinishPlanner.Trajectory(
+                ledge, eyes, bodies, heading, 7, 4.5, .8f, 2.5f, 20.0f);
+        assertNear("SpeedFinish custom sight fraction", tunedTrajectory.sightFraction, .8f, .001f);
+        assertNear("SpeedFinish custom preferred dip", tunedTrajectory.preferredDip, 2.5f, .001f);
         SpeedFinishPlanner.Window window = SpeedFinishPlanner.window(trajectory, first, eyes[0], .07, .07);
         if (window == null || !window.valid())
             throw new AssertionError("SpeedFinish must produce a non-empty geometric pitch window for a reachable face.");
