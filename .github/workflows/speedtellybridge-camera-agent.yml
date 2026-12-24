@@ -92,6 +92,8 @@ jobs:
         run: |
           python "$env:GITHUB_WORKSPACE/camera-agent-overrides/apply_standalone_lunar_fixes.py" "$env:SOURCE_ROOT"
           if ($LASTEXITCODE -ne 0) { throw 'Standalone Lunar fixes failed.' }
+          python "$env:GITHUB_WORKSPACE/camera-agent-overrides/apply_lunar_game_window_pid.py" "$env:SOURCE_ROOT"
+          if ($LASTEXITCODE -ne 0) { throw 'Lunar Java window PID patch failed.' }
 
       - name: Python syntax and camera-port tests
         shell: pwsh
