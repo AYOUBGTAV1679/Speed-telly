@@ -35,6 +35,7 @@ public final class CameraControlConformanceTest {
         testBridgeAimFacePatternsAndPhysics();
         testSpeedFinishWindowAndTrajectory();
         testOpeningLedgeApproachYaw();
+        testRuntimeCapturesPlayerTrajectory();
         System.out.println("CameraControlConformanceTest: PASS");
     }
 
@@ -143,11 +144,19 @@ public final class CameraControlConformanceTest {
     public static final class MockWorld {
         public MockHit rayTraceBlocks(MockVec3 start, MockVec3 end, boolean a, boolean b, boolean c) { return new MockHit(); }
     }
+    public static final class MockAabb {
+        public final double minX=.2, minY=4.0, minZ=.2, maxX=.8, maxY=5.8, maxZ=.8;
+    }
     public static final class MockAimPlayer {
         public double lastRayTraceReach;
+        public double motionX=0, motionY=-.10, motionZ=0;
+        public double posX=.5, posY=4.0, posZ=.5;
+        public float rotationYaw=0;
+        public boolean onGround=false;
         public MockHit hit = new MockHit();
+        public MockAabb getEntityBoundingBox() { return new MockAabb(); }
         public MockHit rayTrace(double reach, float partialTicks) { lastRayTraceReach = reach; return hit; }
-        public MockVec3 getPositionEyes(float partialTicks) { return new MockVec3(.5, 1.62, .5); }
+        public MockVec3 getPositionEyes(float partialTicks) { return new MockVec3(.5, 5.62, .5); }
     }
     public static final class MockController {
         public double getBlockReachDistance() { return 3.8; }
@@ -167,6 +176,19 @@ public final class CameraControlConformanceTest {
     public static final class MockSrgHit {
         public final MockSrgPos field_178783_e = new MockSrgPos();
         public final MockSrgFacing field_178784_b = MockSrgFacing.NORTH;
+    }
+
+    private static void testRuntimeCapturesPlayerTrajectory() throws Exception {
+        BridgeAimRuntimeAdapter.reset();
+        MockAimMinecraft mc = new MockAimMinecraft();
+        MockAimPlayer player = new MockAimPlayer();
+        BridgeAimRuntimeAdapter.begin(mc, player, "SPEED");
+        BridgeAimRuntimeAdapter.adjustPitch(mc, player, 0.0f, 12.0f, "SPEED", 0, 1);
+        java.lang.reflect.Field trajectory = BridgeAimRuntimeAdapter.class.getDeclaredField("cachedTrajectory");
+        trajectory.setAccessible(true);
+        if (trajectory.get(null) == null)
+            throw new AssertionError("The runtime adapter must capture the player AABB, eye, velocity and predicted touchdown.");
+        BridgeAimRuntimeAdapter.reset();
     }
 
     private static void testBridgeAimSrgHitMapping() throws Exception {
