@@ -79,16 +79,17 @@ $commands = @'
             if (plan == null) return "ERR no-segment";
             final long sample = Long.parseLong(p[1]);
             final float[] pose = plan.poseAt(sample);
-            final float yaw = pose[0];
+            final float pathYaw = pose[0];
             final float pitch = pose[1];
             final String aimPattern = p.length >= 4 ? p[2] : "DIRECT";
             final int aimIndex = p.length >= 4 ? Math.max(0, Integer.parseInt(p[3])) : 0;
             final int aimLeadTicks = p.length >= 5 ? Math.max(0, Math.min(4, Integer.parseInt(p[4]))) : 0;
             final float parsedMovementYaw = p.length >= 6 ? Float.parseFloat(p[5]) : Float.NaN;
-            final float movementYaw = finite(parsedMovementYaw) ? parsedMovementYaw : yaw;
+            final float movementYaw = finite(parsedMovementYaw) ? parsedMovementYaw : pathYaw;
             final int recoveryRise = p.length >= 7 ? Math.max(1, Math.min(3, Integer.parseInt(p[6]))) : 1;
             final boolean capLast = p.length == 8 && "1".equals(p[7]);
             final Object mc = requireMinecraft();
+            final AtomicReference<Float> appliedYaw = new AtomicReference<Float>(Float.valueOf(pathYaw));
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
             final CountDownLatch completed = new CountDownLatch(1);
@@ -103,6 +104,9 @@ $commands = @'
                             mouseInstallFailed = true;
                             lastError = "Camera will work, but mouse suppression failed: " + safe(mouseError.getMessage());
                         }
+                        float yaw = "OPENING".equalsIgnoreCase(aimPattern)
+                                ? BridgeAimRuntimeAdapter.adjustOpeningYaw(getPlayer(mc), pathYaw) : pathYaw;
+                        appliedYaw.set(Float.valueOf(yaw));
                         applyLook(mc, yaw, pitch);
                         float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw, recoveryRise, capLast);
                         if (finite(aimedPitch) && Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
@@ -116,7 +120,7 @@ $commands = @'
             });
             if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
             if (failure.get() != null) return "ERR " + safe(failure.get());
-            return "POSE " + String.format(java.util.Locale.ROOT, "%.6f %.6f", yaw, pitch)
+            return "POSE " + String.format(java.util.Locale.ROOT, "%.6f %.6f", appliedYaw.get().floatValue(), pitch)
                     + (mouseInstallFailed ? " WARN" : " APPLIED");
         }
         if (p.length == 1 && "CLEAR_PATH".equalsIgnoreCase(p[0])) {
@@ -159,7 +163,7 @@ $newMethods = @'
 
     def frame(self, sample, aim_mode="DIRECT", aim_index=0, lead_ticks=0, movement_yaw=None, recovery_rise=1, cap_last=False):
         mode = str(aim_mode).upper()
-        if mode not in ("DIRECT", "FLAT", "FLAT_SPEED", "SPEED", "RECOVERY"):
+        if mode not in ("DIRECT", "FLAT", "FLAT_SPEED", "SPEED", "RECOVERY", "OPENING"):
             mode = "DIRECT"
         command = "FRAME %d %s %d %d" % (max(0, int(sample)), mode, max(0, int(aim_index)), max(0, min(4, int(lead_ticks))))
         motion_yaw = float(movement_yaw) if movement_yaw is not None else float("nan")
@@ -205,10 +209,12 @@ if (!$py.Contains('self.camera.begin_segment(')) {
     $py = $py.Substring(0, $startMotion) + $newMotion.TrimEnd() + $py.Substring($endMotion)
 }
 $py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '            lead_ticks = max(0, min(4, int(max(0.0, nxt - now) * 20.0 + 0.999)))
-            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), "FLAT" if kind == "flat" else "SPEED", clicks, lead_ticks, self.camera_base_yaw + turn)')
+            aim_mode = "OPENING" if kind == "opening" else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
+            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)')
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
-$py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            self.camera.frame(total_samples, "FLAT" if kind == "flat" else "SPEED", clicks, 0, self.camera_base_yaw + turn)')
-if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), "FLAT" if kind == "flat" else "SPEED", clicks, lead_ticks, self.camera_base_yaw + turn)')) {
+$py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind == "opening" else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
+            self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)')
+if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)')) {
     throw 'Python Engine.segment was not connected to the Java camera path and per-placement aim index.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
