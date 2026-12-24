@@ -138,6 +138,13 @@ public final class CameraPathPlan {
         return inputs;
     }
 
+    /** Return-turn sign from the chosen placement sweep (positive yaw is right). */
+    public int sourceReturnSign() {
+        if(turn>0.001f)return -1;
+        if(turn< -0.001f)return 1;
+        return 1;
+    }
+
     private static float directedYaw(float current,float target,int direction) {
         float end=current+wrapYaw(target-current);
         if(direction*(end-current)<-90.0f)end+=direction*360.0f;
