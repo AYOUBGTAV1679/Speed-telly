@@ -123,6 +123,37 @@ $commands = @'
             return "POSE " + String.format(java.util.Locale.ROOT, "%.6f %.6f", appliedYaw.get().floatValue(), pitch)
                     + (mouseInstallFailed ? " WARN" : " APPLIED");
         }
+        if (p.length == 3 && "OPENING_AIM".equalsIgnoreCase(p[0])) {
+            final float backYaw = Float.parseFloat(p[1]);
+            final double preferredHeight = Double.parseDouble(p[2]);
+            if (!finite(backYaw) || !finite((float)preferredHeight)) return "ERR invalid-opening-aim";
+            final Object mc = requireMinecraft();
+            final AtomicReference<float[]> result = new AtomicReference<float[]>();
+            final AtomicReference<String> failure = new AtomicReference<String>();
+            final CountDownLatch completed = new CountDownLatch(1);
+            lastCameraCommandNanos = System.nanoTime();
+            cameraOwned = true;
+            schedule(mc, new Runnable() {
+                @Override public void run() {
+                    try {
+                        installControlledMouse(mc);
+                        float[] aim = BridgeAimRuntimeAdapter.openingAim(mc, getPlayer(mc), backYaw,
+                                Math.max(0.01, Math.min(0.99, preferredHeight)), false);
+                        if (aim != null) {
+                            applyLook(mc, aim[0], aim[1]);
+                            result.set(aim);
+                        }
+                    } catch (Throwable error) {
+                        failure.set(error.getClass().getSimpleName() + ": " + safe(error.getMessage()));
+                    } finally { completed.countDown(); }
+                }
+            });
+            if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
+            if (failure.get() != null) return "ERR " + safe(failure.get());
+            float[] aim = result.get();
+            return aim == null ? "NO_AIM" : "POSE " + String.format(java.util.Locale.ROOT,
+                    "%.6f %.6f", aim[0], aim[1]);
+        }
         if (p.length == 1 && "CLEAR_PATH".equalsIgnoreCase(p[0])) {
             cameraPath = null;
             BridgeAimRuntimeAdapter.reset();
@@ -175,6 +206,16 @@ $newMethods = @'
             if parts[3] == "WARN": self.warning = "MouseHelper suppression warning"
             return yaw, pitch
         raise RuntimeError("Camera Agent frame: " + response)
+
+    def opening_aim(self, back_yaw, preferred_height=0.5):
+        command = "OPENING_AIM %.6f %.6f" % (float(back_yaw), float(preferred_height))
+        response = self.command(command)
+        parts = response.split()
+        if len(parts) >= 3 and parts[0] == "POSE":
+            return float(parts[1]), float(parts[2])
+        if response == "NO_AIM":
+            return None
+        raise RuntimeError("Camera Agent opening aim: " + response)
 '@
 if (!$py.Contains('    def begin_segment(')) {
     $lookAt = $py.IndexOf('    def look(self, yaw, pitch):')
@@ -213,7 +254,9 @@ $py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '        
             camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)')
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind == "opening" else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
-            self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)')
+            self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)
+            if kind == "opening":
+                self.camera.opening_aim(self.camera_base_yaw + turn, 0.5)')
 if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)')) {
     throw 'Python Engine.segment was not connected to the Java camera path and per-placement aim index.'
 }
