@@ -87,8 +87,60 @@ public final class OpeningLedgePlanner {
             this.ledge=ledge;this.outwardX=outwardX;this.outwardZ=outwardZ;
         }
     }
+    public static final class LandingSight {
+        public final int ticks;
+        public final float pitch;
+        public LandingSight(int ticks,float pitch){this.ticks=ticks;this.pitch=pitch;}
+    }
 
     private OpeningLedgePlanner(){}
+
+    /**
+     * Collision-projected port of OpeningLedge.landingSight(). The runtime
+     * supplies vanilla's clipped AABB movement and collision-shape support.
+     */
+    public static LandingSight landingSight(PlayerState p,float heading,double ahead,double runwayY,
+                                            double eyeHeight,CollisionProbe collision,SurfaceProbe surfaces) {
+        if(p==null||p.position==null||p.velocity==null||p.bounds==null
+                ||collision==null||surfaces==null||!finite(heading)||!finite(ahead)||ahead<=0
+                ||!finite(runwayY)||!finite(eyeHeight))return null;
+        Vec3 boundsPosition=p.position;
+        Aabb bounds=p.bounds;
+        Vec3 velocity=p.velocity;
+        Vec3 forward=rotation(0,heading);
+        Vec3 input=forward.multiply(p.sprinting?.02548:.0196);
+        int levelCrossing=0;
+        Vec3 crossing=p.position;
+        for(int ticks=1;ticks<=40;ticks++) {
+            Vec3 travel=velocity.add(input);
+            Vec3 step=collision.adjust(bounds,travel);
+            if(step==null)return null;
+            bounds=bounds.offset(step);
+            Vec3 center=bounds.center();
+            Vec3 feet=new Vec3(center.x,bounds.minY,center.z);
+            if(travel.y<0&&step.y>travel.y+1.0e-7)
+                return landingSightAt(feet,forward,ahead,ticks,eyeHeight,surfaces);
+            if(levelCrossing==0&&travel.y<0&&feet.y<=runwayY) {
+                levelCrossing=ticks;
+                crossing=new Vec3(feet.x,runwayY,feet.z);
+            }
+            velocity=new Vec3(step.x*.91,
+                    ((step.y==travel.y?step.y:0)-.08)*.98,step.z*.91);
+        }
+        return landingSightAt(crossing,forward,ahead,levelCrossing>0?levelCrossing:40,
+                eyeHeight,surfaces);
+    }
+
+    private static LandingSight landingSightAt(Vec3 feet,Vec3 forward,double ahead,int ticks,
+                                                double eyeHeight,SurfaceProbe surfaces) {
+        Block block=new Block(floor(feet.x),floor(feet.y-.001),floor(feet.z));
+        Surface footing=new Surface(block,feet.y);
+        Surface nearby=surfaces.supportAt(feet.add(forward.multiply(ahead)),footing,.601);
+        double height=nearby==null?footing.height:nearby.height;
+        float pitch=(float)Math.toDegrees(Math.atan2(feet.y+eyeHeight-height,ahead));
+        return new LandingSight(ticks,pitch);
+    }
+
 
     /** Exact OpeningLedge.approachYaw() drift correction. */
     public static float approachYaw(Vec3 player,float currentYaw,Vec3 velocity,
