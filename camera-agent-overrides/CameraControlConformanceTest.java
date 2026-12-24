@@ -69,6 +69,17 @@ public final class CameraControlConformanceTest {
         if(FlatBridgePlanner.sprintStrafe(position,velocity,outward,
                 new FlatBridgePlanner.Vec(0,0,1),.465,9,.3,false)!=0)
             throw new AssertionError("FlatBridge must not request a sprint correction when sprint is inactive.");
+        boolean safe=FlatBridgePlanner.wouldOvershoot(
+                new FlatBridgePlanner.Vec(.5,0,0),
+                new FlatBridgePlanner.Vec(0,0,.12),outward,
+                new FlatBridgePlanner.Vec(0,0,-1),
+                new FlatBridgePlanner.Vec(.5,0,4.5),4,.50,.6,true);
+        if(safe)
+            throw new AssertionError("FlatBridge consecutive landing must preserve a safe in-window touchdown.");
+        boolean invalid=FlatBridgePlanner.wouldOvershoot(position,velocity,outward,
+                new FlatBridgePlanner.Vec(0,0,-1),new FlatBridgePlanner.Vec(.5,0,4.5),
+                0,.5,.6,false);
+        if(!invalid)throw new AssertionError("FlatBridge must reject an invalid prediction horizon.");
     }
 
     private static void testLookEquationAndHeadSynchronization() throws Exception {
