@@ -179,14 +179,21 @@ public final class BridgeAimRuntimeAdapter {
             BridgeAimPlanner.Pattern targetPattern = pattern;
             float preferredPitch = currentPitch;
             if (pattern == BridgeAimPlanner.Pattern.SPEED || pattern == BridgeAimPlanner.Pattern.RECOVERY) {
-                if (cachedTrajectory == null || cachedPlanIndex < 0) {
-                    cachedTrajectory = captureTrajectory(player, movementYaw, currentPitch, reach, launchFace);
-                    if (cachedTrajectory != null) {
-                        cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory, Math.max(0, Math.min(8, entryTicks)), fourthBlock);
-                        cachedRecoveryPlan = SpeedFinishPlanner.planRecovery(cachedTrajectory, recoveringFromFour, fiveRecovery, lastLandingEdge);
+                // Retry trajectory capture until the player/world reflection data is
+                // actually available. A transient null on the first render must not
+                // permanently disable SpeedFinish for the remainder of the bridge.
+                if (cachedTrajectory == null) {
+                    SpeedFinishPlanner.Trajectory captured =
+                            captureTrajectory(player, movementYaw, currentPitch, reach, launchFace);
+                    if (captured != null) {
+                        cachedTrajectory = captured;
+                        cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory,
+                                Math.max(0, Math.min(8, entryTicks)), fourthBlock);
+                        cachedRecoveryPlan = SpeedFinishPlanner.planRecovery(cachedTrajectory,
+                                recoveringFromFour, fiveRecovery, lastLandingEdge);
                         cachedPlanFrameTick = frameTick;
+                        cachedPlanIndex = index;
                     }
-                    cachedPlanIndex = index;
                 }
                 if (pattern == BridgeAimPlanner.Pattern.SPEED && cachedClassicPlan != null) {
                     selectedCapLast = cachedClassicPlan.capLast;
