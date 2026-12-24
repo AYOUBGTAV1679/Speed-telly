@@ -87,6 +87,12 @@ jobs:
         run: |
           & "$env:GITHUB_WORKSPACE/camera-agent-overrides/apply-path-agent-integration.ps1" -SourceRoot $env:SOURCE_ROOT
 
+      - name: Apply standalone Lunar and movement fixes
+        shell: pwsh
+        run: |
+          python "$env:GITHUB_WORKSPACE/camera-agent-overrides/apply_standalone_lunar_fixes.py" "$env:SOURCE_ROOT"
+          if ($LASTEXITCODE -ne 0) { throw 'Standalone Lunar fixes failed.' }
+
       - name: Python syntax and camera-port tests
         shell: pwsh
         run: |
