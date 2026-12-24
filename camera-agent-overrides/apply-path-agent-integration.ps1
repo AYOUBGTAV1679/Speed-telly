@@ -266,6 +266,21 @@ $commands = @'
             if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
             return result.get();
         }
+        if (p.length == 1 && "OPENING_PROFILE".equalsIgnoreCase(p[0])) {
+            final Object mc = requireMinecraft();
+            final AtomicReference<long[]> result = new AtomicReference<long[]>(new long[]{0L,0L,0L});
+            final CountDownLatch completed = new CountDownLatch(1);
+            schedule(mc, new Runnable() {
+                @Override public void run() {
+                    try { result.set(BridgeAimRuntimeAdapter.openingSetupProfile(mc,getPlayer(mc))); }
+                    catch (Throwable ignored) { result.set(new long[]{0L,0L,0L}); }
+                    finally { completed.countDown(); }
+                }
+            });
+            if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
+            long[] profile=result.get();
+            return "PROFILE "+profile[0]+" "+profile[1]+" "+profile[2];
+        }
         if (p.length == 3 && "OPENING_DECISION".equalsIgnoreCase(p[0])) {
             final float approachYaw = Float.parseFloat(p[1]);
             final double flatTarget = Double.parseDouble(p[2]);
@@ -371,6 +386,13 @@ $newMethods = @'
             return None
         raise RuntimeError("Camera Agent opening aim: " + response)
 
+    def opening_setup_profile(self):
+        response = self.command("OPENING_PROFILE")
+        parts = response.split()
+        if len(parts) == 4 and parts[0] == "PROFILE":
+            return int(parts[1]), int(parts[2]) / 1000.0, int(parts[3]) / 1000.0
+        raise RuntimeError("Camera Agent opening setup profile: " + response)
+
     def opening_setup_input(self):
         response = self.command("OPENING_SETUP")
         parts = response.split()
@@ -425,17 +447,49 @@ $newMotion = @'
                                   opener_face_height=rng.uniform(.16, .86),
                                   opener_corner_height=rng.uniform(.16, .86),
                                   opening_lift=rng.uniform(1.3, 1.7))
+        opening_profile_mask = 0
+        opening_setup_room = 0.0
+        opening_edge_distance = 0.0
+        opening_short_slab = False
+        opening_planned_setup = False
+        if is_opening:
+            opening_profile_mask, opening_setup_room, opening_edge_distance = self.camera.opening_setup_profile()
+            opening_short_slab = bool(opening_profile_mask & 2)
+            opening_planned_setup = bool(opening_profile_mask & 4)
+            if (opening_profile_mask & 9) == 9 and opening_setup_room < 1.0:
+                self.log("OpeningLedge: bottom-slab lip has less than one block of safe setup runway")
+                self.press("forward", False)
+                self.press("back", False)
+                self.press("jump", False)
+                return
         if is_opening and jump:
             jump_ready = False
             jump_deadline = time.perf_counter() + 1.8
             approach_yaw = self.camera_base_yaw + turn
-            while not self.panic and self.hold_ok() and time.perf_counter() < jump_deadline:
-                camera_yaw, _ = self.camera.frame(0, "OPENING", 0, 0, approach_yaw, entry_ticks=3)
-                self.travel_keys(camera_yaw - self.camera_base_yaw)
-                if self.camera.opening_should_jump(approach_yaw, 0.465):
-                    jump_ready = True
-                    break
-                time.sleep(.025)
+            if opening_short_slab:
+                jump_ready = True
+                if (opening_profile_mask & 8) and opening_setup_room > 0:
+                    setback_deadline = time.perf_counter() + 2.0
+                    initial_room = opening_setup_room
+                    while not self.panic and self.hold_ok() and time.perf_counter() < setback_deadline:
+                        mask_now, room_now, edge_now = self.camera.opening_setup_profile()
+                        if edge_now < initial_room and not (mask_now & 16) and room_now >= edge_now + .02:
+                            self.press("back", True)
+                            self.press("forward", False)
+                        else:
+                            self.press("back", False)
+                            self.press("forward", False)
+                            break
+                        time.sleep(.025)
+            else:
+                while not self.panic and self.hold_ok() and time.perf_counter() < jump_deadline:
+                    camera_yaw, _ = self.camera.frame(0, "OPENING", 0, 0, approach_yaw, entry_ticks=3)
+                    self.travel_keys(camera_yaw - self.camera_base_yaw)
+                    if self.camera.opening_should_jump(approach_yaw, 0.465):
+                        jump_ready = True
+                        break
+                    time.sleep(.025)
+            self.press("back", False)
             if not jump_ready:
                 self.log("OpeningLedge: runway did not reach a safe jump window; segment cancelled")
                 self.press("jump", False)
@@ -444,8 +498,11 @@ $newMotion = @'
         jump_off = t0 + rng.uniform(.055, .085)
         if jump: self.press("jump", True)
         opening_setup_sent = False
-        opening_setup_key = 0
+        opening_setup_done = not opening_short_slab
+        opening_setup_active = False
+        opening_setup_key = 2
         opening_setup_until = 0.0
+        opening_setup_next = jump_off
         opening_descending_sent = False
         opening_descending_key = 2
         opening_descending_until = 0.0
@@ -469,16 +526,25 @@ $py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '        
             camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys_with_plan(camera_yaw - self.camera_base_yaw, int(round(t * 8000.0)))')
 $py = $py.Replace('            if "jump" and now >= jump_off: self.press("jump", False)', '            if "jump" and now >= jump_off: self.press("jump", False)
-            if is_opening and jump and now >= jump_off and not opening_setup_sent:
+            if is_opening and jump and opening_short_slab and not opening_setup_done and now >= jump_off and now >= opening_setup_next:
                 opening_setup_key = self.camera.opening_setup_input()
-                opening_setup_until = now + 0.05
-                opening_setup_sent = True
-            if opening_setup_key and now < opening_setup_until:
+                opening_setup_next = now + 0.05
+                if opening_setup_key == 2:
+                    opening_setup_done = True
+                    opening_setup_active = False
+                    opening_setup_sent = True
+                else:
+                    opening_setup_active = True
+                    opening_setup_until = now + 0.05
+                    opening_setup_sent = True
+            if opening_setup_active and now < opening_setup_until:
                 self.press("forward", opening_setup_key > 0)
                 self.press("back", opening_setup_key < 0)
-            elif opening_setup_key:
-                opening_setup_key = 0
-            if is_opening and jump and not opening_descending_sent and now >= jump_off + 0.05 and now >= opening_descending_next:
+            elif opening_setup_active:
+                opening_setup_active = False
+                self.press("forward", False)
+                self.press("back", False)
+            if is_opening and jump and opening_planned_setup and not opening_descending_sent and now >= jump_off + 0.05 and now >= opening_descending_next:
                 opening_descending_key = self.camera.opening_descending_input(0.465)
                 opening_descending_next = now + 0.05
                 if opening_descending_key != 2:
@@ -491,7 +557,8 @@ $py = $py.Replace('            if "jump" and now >= jump_off: self.press("jump",
             elif opening_descending_active:
                 opening_descending_active = False
                 opening_descending_key = 2
-            if is_opening and jump and opening_descending_sent and not opening_handoff_ready and not opening_handoff_invalid and now >= opening_handoff_next:
+            handoff_gate = opening_descending_sent or (opening_short_slab and opening_setup_done)
+            if is_opening and jump and handoff_gate and not opening_handoff_ready and not opening_handoff_invalid and now >= opening_handoff_next:
                 handoff = self.camera.opening_takeoff_handoff(approach_yaw, 0.465)
                 opening_handoff_next = now + 0.05
                 if handoff == "READY":
@@ -507,7 +574,7 @@ $py = $py.Replace('            if "jump" and now >= jump_off: self.press("jump",
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind in ("opening", "opener4", "opener5") else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
             entry_ticks = 3 if kind == "speed4" else 4
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
-if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))') -or !$py.Contains('opening_mode=is_opening') -or !$py.Contains('self.camera.opening_should_jump(approach_yaw, 0.465)') -or !$py.Contains('self.camera.opening_setup_input()') -or !$py.Contains('self.camera.opening_descending_input(0.465)') -or !$py.Contains('self.travel_keys_with_plan(')) {
+if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))') -or !$py.Contains('opening_mode=is_opening') -or !$py.Contains('self.camera.opening_should_jump(approach_yaw, 0.465)') -or !$py.Contains('self.camera.opening_setup_profile()') -or !$py.Contains('self.camera.opening_setup_input()') -or !$py.Contains('opening_planned_setup') -or !$py.Contains('self.camera.opening_descending_input(0.465)') -or !$py.Contains('self.travel_keys_with_plan(')) {
     throw 'Python camera client/Engine is missing an OpeningLedge query method or full Java camera path connection.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
@@ -543,7 +610,7 @@ if (!$py.Contains('    def travel_keys_with_plan(self, yaw_deg, sample):')) {
 $readmePath = Join-Path $SourceRoot 'README-AR.txt'
 $readme = [IO.File]::ReadAllText($readmePath) -replace "\r\n", $nl
 $oldPortNote = 'النقل يخص طبقة التحكم الفعلية بالكاميرا وإيقاف مدخل الماوس المتعارض. لم أنقل مخطط المود الكامل مثل TurnPath وBridgeAim وقرارات التصويب المعتمدة على هندسة العالم؛ منحنيات وتوقيتات برنامج Bridge تبقى كما هي.'
-$newPortNote = 'تم نقل مسار TurnPath وFlatLine وSpeedPitch وBridgeAim إلى Java Agent داخل اللعبة. صار SpeedFinish يبحث تلقائيًا عن بدائل coast/brake ويختار خطة Classic، ثم يعيد توقيت التوقف والفرملة والاتجاه إلى محرك WASD؛ كما يستخدم توقع حركة مستقلًا لنوافذ Recovery 5/4/3. في OpeningLedge صار opener4/opener5 معروفين فعلًا، ويُفحص توقيت القفز ببيانات التصادم الحية، ثم يُطبّق setupAirInput وdescendingInput. أُضيف أيضًا landingSight: إسقاط حركة اللاعب عبر تصادمات 1.8.9 وحساب زاوية الأرض المتوقعة، ثم تشغيل easing الأصلي من SpeedPitch عند أول إطار طيران. كما نُقلت canApproach بمعاينة مواضع العين الثلاثة الأصلية والتحقق من الـraycast وإمكانية وضع البلوك. وتم الآن توصيل runwayContinues وatTakeoff بدورة Handoff الحية بعد الهبوط: ينتظر التطبيق حتى ينتهي دعم القدم الخلفية، ثم يحل وجه الإقلاع الفعلي، بما في ذلك عبور حافة الصف الجانبي، ويفحص قابلية وضع البلوك قبل اعتماد الوجه الجديد. ما زال shortSlabSetup يحتاج ربط حالته الأصلية بالكامل، كما أن بعض حالات SprintBridge الداخلية غير متاحة من واجهة Windows، ومنها preview.brakeDuration وapproachSideTick/approachBackTick وtightRebound handoff وclassicAfterFlat/recoveringAfterFlat، لذلك لا تزال بعض معاملات البحث افتراضية. لم يتم اختبار الحركة داخل Lunar/Minecraft 1.8.9 بعد.'
+$newPortNote = 'تم نقل مسار TurnPath وFlatLine وSpeedPitch وBridgeAim إلى Java Agent داخل اللعبة. صار SpeedFinish يبحث تلقائيًا عن بدائل coast/brake ويختار خطة Classic، ثم يعيد توقيت التوقف والفرملة والاتجاه إلى محرك WASD؛ كما يستخدم توقع حركة مستقلًا لنوافذ Recovery 5/4/3. في OpeningLedge صار opener4/opener5 معروفين فعلًا، ويُفحص توقيت القفز ببيانات التصادم الحية، ثم يُطبّق setupAirInput وdescendingInput. أُضيف أيضًا landingSight: إسقاط حركة اللاعب عبر تصادمات 1.8.9 وحساب زاوية الأرض المتوقعة، ثم تشغيل easing الأصلي من SpeedPitch عند أول إطار طيران. كما نُقلت canApproach بمعاينة مواضع العين الثلاثة الأصلية والتحقق من الـraycast وإمكانية وضع البلوك. وتم الآن توصيل runwayContinues وatTakeoff بدورة Handoff الحية بعد الهبوط: ينتظر التطبيق حتى ينتهي دعم القدم الخلفية، ثم يحل وجه الإقلاع الفعلي، بما في ذلك عبور حافة الصف الجانبي، ويفحص قابلية وضع البلوك قبل اعتماد الوجه الجديد. نُقلت أيضًا بوابة shortSlabSetup: اكتشاف bottom-slab lip، حدّ runway الأقل من بلوك، ومسافة الرجوع المحمية، مع تكرار setupAirInput حتى الهبوط؛ أما plannedSetup فيستخدم descendingInput فقط عند انطباق شرطه. ما زالت بعض حالات SprintBridge الداخلية غير متاحة من واجهة Windows، ومنها preview.brakeDuration وapproachSideTick/approachBackTick وtightRebound handoff وclassicAfterFlat/recoveringAfterFlat، لذلك لا تزال بعض معاملات البحث افتراضية. لم يتم اختبار الحركة داخل Lunar/Minecraft 1.8.9 بعد.'
 if ($readme.Contains($oldPortNote)) {
     $readme = $readme.Replace($oldPortNote, $newPortNote)
 } elseif (!$readme.Contains('SpeedFinishPlanner مستقل عن Minecraft')) {
