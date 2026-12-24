@@ -112,6 +112,12 @@ public final class SpeedFinishPlanner {
             double t=clamp((index-2)/2.0,0,1);
             return pitch+(float)(dip*t*t*(3-2*t));
         }
+        /** Sample the original Classic dip on the predicted placement timeline. */
+        public float pitchAt(double timeTicks) {
+            if (timeTicks <= dipFrom || dipUntil <= dipFrom) return pitch;
+            double t=clamp((timeTicks-dipFrom)/(double)(dipUntil-dipFrom),0,1);
+            return pitch+(float)(dip*t*t*(3-2*t));
+        }
     }
 
     private SpeedFinishPlanner() { }
