@@ -483,7 +483,7 @@ public final class BridgeAimRuntimeAdapter {
         if(rawPlayerBox==null)rawPlayerBox=invokeNoArgs(player,new String[]{"getEntityBoundingBox","func_174813_aQ"});
         if(rawPlayerBox==null)return null;
         Class<?> aabbType=rawPlayerBox.getClass();
-        double playerHeight=component(player,new String[]{"height","field_70143_R"});
+        double playerHeight=component(player,new String[]{"height","field_70131_O"});
         if(!(playerHeight>0&&playerHeight<5))playerHeight=1.8;
         for(int dy=-1;dy<=1;dy++) {
             int x=cellX,y=cellY+dy,z=cellZ;
@@ -762,7 +762,7 @@ public final class BridgeAimRuntimeAdapter {
             Object attr=null;
             for(Class<?> c=player.getClass();c!=null&&attr==null;c=c.getSuperclass()) {
                 for(Method m:c.getDeclaredMethods()) {
-                    if(m.getParameterTypes().length==1&&m.getName().equals("getEntityAttribute")) {
+                    if(m.getParameterTypes().length==1&&(m.getName().equals("getEntityAttribute") || m.getName().equals("func_110148_a"))) {
                         m.setAccessible(true);attr=m.invoke(player,key);if(attr!=null)break;
                     }
                 }
