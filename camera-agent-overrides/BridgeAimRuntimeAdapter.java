@@ -545,7 +545,8 @@ public final class BridgeAimRuntimeAdapter {
                     x-Math.sin(yawRadians)*rearOffset,y,
                     z+Math.cos(yawRadians)*rearOffset);
             boolean setupReady=false;
-            if(launchFace!=null&&horizontal(launchFace)) {
+            if(launchFace!=null&&horizontal(launchFace)
+                    &&footing.x==launchFace.x&&footing.y==launchFace.y&&footing.z==launchFace.z) {
                 setupReady=OpeningLedgePlanner.readyOnLanding(
                         new OpeningLedgePlanner.Vec3(x,y,z),
                         new OpeningLedgePlanner.Block(launchFace.x,launchFace.y,launchFace.z),
