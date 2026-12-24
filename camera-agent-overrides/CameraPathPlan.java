@@ -81,6 +81,10 @@ public final class CameraPathPlan {
             forwardPitch.approach(this.forwardStart,this.forwardEnd,this.middlePitch,this.endPitch,-pitchBias*.5);
         }
     }
+    public boolean isCenteredPlacement() { return centeredPlacement; }
+    public boolean isOpeningMode() { return openingMode; }
+    public double placementMix() { return placementMix; }
+
     public float[] poseAt(long rawSample){
         long sample=clamp(rawSample,0,totalSamples);
         if(sample<backStart)return new float[]{baseYaw,startPitch};
