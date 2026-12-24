@@ -63,8 +63,15 @@ public final class BridgeAimRuntimeAdapter {
         if (minecraft == null || player == null) return;
         try {
             BridgeAimPlanner.Face face = faceFromHit(playerRayTrace(player, interactionRange(minecraft, player)));
-            if (horizontal(face)) launchFace = face;
-            else if ("OPENING".equalsIgnoreCase(patternName) && face != null && finite(openingLaneYaw)) {
+            if ("OPENING".equalsIgnoreCase(patternName) && finite(openingLaneYaw)) {
+                OpeningLedgePlanner.Runway runway = upcomingOpening(worldOf(minecraft), player, openingLaneYaw);
+                if (runway != null) {
+                    launchFace = new BridgeAimPlanner.Face(runway.ledge.x, runway.ledge.y,
+                            runway.ledge.z, runway.outwardX, 0, runway.outwardZ);
+                }
+            }
+            if (launchFace == null && horizontal(face)) launchFace = face;
+            else if (launchFace == null && "OPENING".equalsIgnoreCase(patternName) && face != null && finite(openingLaneYaw)) {
                 // OpeningLedge is a side face along the chosen runway. If the
                 // initial crosshair sampled the top, recover that side from the
                 // actual approach heading rather than learning a later moving hit.
@@ -360,6 +367,166 @@ public final class BridgeAimRuntimeAdapter {
             result.add(new OpeningLedgePlanner.LocalBox(minX, minY, minZ, maxX, maxY, maxZ));
         }
         return result;
+    }
+
+    private static Object worldOf(Object minecraft) {
+        return readField(minecraft, new String[]{"theWorld", "field_71441_e"});
+    }
+
+    /**
+     * Runtime port of OpeningLedge.upcoming()/supportAt(): finds the current
+     * collision footing, follows the real collision surfaces every quarter block,
+     * and returns the last supported runway block and exposed face.
+     */
+    private static OpeningLedgePlanner.Runway upcomingOpening(final Object world,
+                                                               final Object player,
+                                                               float approachYaw) {
+        if (world == null || player == null || !finite(approachYaw)) return null;
+        try {
+            final OpeningLedgePlanner.Block footing = currentFooting(world, player);
+            if (footing == null) return null;
+            final double feetY = component(player, new String[]{"posY", "field_70163_u"});
+            OpeningLedgePlanner.SurfaceProbe probe = new OpeningLedgePlanner.SurfaceProbe() {
+                @Override public OpeningLedgePlanner.Surface supportAt(OpeningLedgePlanner.Vec3 point,
+                        OpeningLedgePlanner.Surface previous, double maxStep) {
+                    try { return openingSupportAt(world, player, point, previous, maxStep); }
+                    catch (Throwable ignored) { return null; }
+                }
+                @Override public boolean faceOpen(OpeningLedgePlanner.Block block,int outX,int outZ) {
+                    try { return isReplaceable(world, player, block.x+outX, block.y, block.z+outZ); }
+                    catch (Throwable ignored) { return false; }
+                }
+            };
+            return OpeningLedgePlanner.upcoming(
+                    new OpeningLedgePlanner.Vec3(
+                            component(player,new String[]{"posX","field_70165_t"}), feetY,
+                            component(player,new String[]{"posZ","field_70161_v"})),
+                    footing, approachYaw, probe);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static OpeningLedgePlanner.Block currentFooting(Object world,Object player) throws Exception {
+        Object raw = readField(player,new String[]{"boundingBox","field_70121_D"});
+        if(raw==null)raw=invokeNoArgs(player,new String[]{"getEntityBoundingBox","func_174813_aQ"});
+        if(raw==null)return null;
+        double minX=component(raw,new String[]{"minX","field_72340_a"});
+        double minY=component(raw,new String[]{"minY","field_72338_b"});
+        double minZ=component(raw,new String[]{"minZ","field_72339_c"});
+        double maxX=component(raw,new String[]{"maxX","field_72336_d"});
+        double maxZ=component(raw,new String[]{"maxZ","field_72334_f"});
+        double px=component(player,new String[]{"posX","field_70165_t"});
+        double pz=component(player,new String[]{"posZ","field_70161_v"});
+        int x0=floor(minX),x1=floor(maxX-1e-7),z0=floor(minZ),z1=floor(maxZ-1e-7);
+        int y0=floor(minY);
+        OpeningLedgePlanner.Block best=null;
+        double bestDistance=Double.POSITIVE_INFINITY;
+        for(int x=x0;x<=x1;x++)for(int z=z0;z<=z1;z++)for(int y=y0-1;y<=y0;y++) {
+            List<OpeningLedgePlanner.LocalBox> shape=collisionShape(world,player,
+                    new BridgeAimPlanner.Face(x,y,z,0,0,1));
+            for(OpeningLedgePlanner.LocalBox box:shape) {
+                if(Math.abs(y+box.maxY-minY)>.001)continue;
+                double worldMinX=x+box.minX,worldMaxX=x+box.maxX;
+                double worldMinZ=z+box.minZ,worldMaxZ=z+box.maxZ;
+                if(maxX<=worldMinX||minX>=worldMaxX||maxZ<=worldMinZ||minZ>=worldMaxZ)continue;
+                double dx=px-(x+.5),dz=pz-(z+.5),distance=dx*dx+dz*dz;
+                if(distance<bestDistance) {
+                    int baseY=isCarpet(world,player,x,y,z)?y-1:y;
+                    best=new OpeningLedgePlanner.Block(x,baseY,z);
+                    bestDistance=distance;
+                }
+            }
+        }
+        if(best!=null)return best;
+        return new OpeningLedgePlanner.Block(floor(px),y0-1,floor(pz));
+    }
+
+    private static OpeningLedgePlanner.Surface openingSupportAt(Object world,Object player,
+            OpeningLedgePlanner.Vec3 sample,OpeningLedgePlanner.Surface from,double maxDrop) throws Exception {
+        int cellX=floor(sample.x),cellY=from.block.y,cellZ=floor(sample.z);
+        OpeningLedgePlanner.Surface best=null;
+        Object rawPlayerBox=readField(player,new String[]{"boundingBox","field_70121_D"});
+        if(rawPlayerBox==null)rawPlayerBox=invokeNoArgs(player,new String[]{"getEntityBoundingBox","func_174813_aQ"});
+        if(rawPlayerBox==null)return null;
+        Class<?> aabbType=rawPlayerBox.getClass();
+        double playerHeight=component(player,new String[]{"height","field_70143_R"});
+        if(!(playerHeight>0&&playerHeight<5))playerHeight=1.8;
+        for(int dy=-1;dy<=1;dy++) {
+            int x=cellX,y=cellY+dy,z=cellZ;
+            List<OpeningLedgePlanner.LocalBox> shape=collisionShape(world,player,
+                    new BridgeAimPlanner.Face(x,y,z,0,0,1));
+            for(OpeningLedgePlanner.LocalBox box:shape) {
+                double top=y+box.maxY,localX=sample.x-x,localZ=sample.z-z;
+                if(localX<box.minX||localX>box.maxX||localZ<box.minZ||localZ>box.maxZ
+                        ||top>from.height+.601||top<from.height-maxDrop
+                        ||best!=null&&top<=best.height)continue;
+                double px=x+clamp(localX,box.minX+.002,box.maxX-.002);
+                double pz=z+clamp(localZ,box.minZ+.002,box.maxZ-.002);
+                Object headroom=makeAabb(aabbType,px-.001,top+.001,pz-.001,
+                        px+.001,top+playerHeight,pz+.001);
+                if(!collisionList(world,player,headroom).isEmpty())continue;
+                int baseY=isCarpet(world,player,x,y,z)?y-1:y;
+                best=new OpeningLedgePlanner.Surface(new OpeningLedgePlanner.Block(x,baseY,z),top);
+            }
+        }
+        return best;
+    }
+
+    private static List<?> collisionList(Object world,Object player,Object box) throws Exception {
+        for(Class<?> c=world.getClass();c!=null;c=c.getSuperclass()) {
+            for(Method method:c.getDeclaredMethods()) {
+                Class<?>[] p=method.getParameterTypes();
+                if(p.length!=2||!p[0].isInstance(player)||!p[1].isInstance(box)
+                        ||!List.class.isAssignableFrom(method.getReturnType()))continue;
+                if(!(method.getName().equals("getCollidingBoundingBoxes")
+                        ||method.getName().equals("func_72945_a")))continue;
+                method.setAccessible(true);
+                Object result=method.invoke(world,player,box);
+                if(result instanceof List)return (List<?>)result;
+            }
+        }
+        throw new NoSuchMethodException("World.getCollidingBoundingBoxes");
+    }
+
+    private static boolean isCarpet(Object world,Object player,int x,int y,int z) throws Exception {
+        Class<?> type=findBlockPosType(world);
+        Object pos=makeBlockPos(type,x,y,z);
+        Object state=invokeOneArg(world,pos,new String[]{"getBlockState","func_180495_p","p"});
+        Object block=invokeNoArgs(state,new String[]{"getBlock","func_177230_c","c"});
+        return block!=null&&(block.getClass().getSimpleName().contains("Carpet")
+                ||block.getClass().getName().contains("BlockCarpet"));
+    }
+
+    private static boolean isReplaceable(Object world,Object player,int x,int y,int z) throws Exception {
+        Class<?> type=findBlockPosType(world);
+        Object pos=makeBlockPos(type,x,y,z);
+        Object state=invokeOneArg(world,pos,new String[]{"getBlockState","func_180495_p","p"});
+        Object block=invokeNoArgs(state,new String[]{"getBlock","func_177230_c","c"});
+        if(block==null)return false;
+        for(Class<?> c=block.getClass();c!=null;c=c.getSuperclass()) {
+            for(Method method:c.getDeclaredMethods()) {
+                Class<?>[] p=method.getParameterTypes();
+                if(p.length==2&&p[0].isInstance(world)&&p[1].isInstance(pos)
+                        &&method.getReturnType()==boolean.class
+                        &&(method.getName().equals("isReplaceable")
+                            ||method.getName().equals("func_176200_f")
+                            ||method.getName().equals("func_149688_o"))) {
+                    method.setAccessible(true);
+                    Object value=method.invoke(block,world,pos);
+                    return Boolean.TRUE.equals(value);
+                }
+            }
+        }
+        return false;
+    }
+
+    private static int floor(double value) {
+        int i=(int)value;
+        return value<i?i-1:i;
+    }
+    private static double clamp(double value,double low,double high) {
+        return Math.max(low,Math.min(high,value));
     }
 
     private static Class<?> findBlockPosType(Object world) throws Exception {
