@@ -6,6 +6,8 @@ import dev.ayoub.replay.motion.OpeningLedgePlanner;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Reflection adapter for the Minecraft 1.8.9 parts of BridgeAim.
@@ -198,6 +200,231 @@ public final class BridgeAimRuntimeAdapter {
             case 4: return 3;
             default: return -1;
         }
+    }
+
+    /**
+     * Run OpeningLedge.find() against Minecraft's actual collision shapes and
+     * ray trace. The returned pose is meant for the opener's final aim frame.
+     */
+    public static synchronized float[] openingAim(Object minecraft, Object player,
+                                                   float backYaw, double preferredHeight,
+                                                   boolean live) {
+        if (minecraft == null || player == null || launchFace == null || !horizontal(launchFace))
+            return null;
+        try {
+            Object world = readField(minecraft, new String[]{"theWorld", "field_71441_e"});
+            Object eyeObject = playerEye(player);
+            if (world == null || eyeObject == null) return null;
+            BridgeAimPlanner.Vec3 eye = vector(eyeObject);
+            final List<OpeningLedgePlanner.LocalBox> shape = collisionShape(world, player, launchFace);
+            if (shape.isEmpty()) return null;
+            final double reach = interactionRange(minecraft, player);
+            OpeningLedgePlanner.Angles aim = OpeningLedgePlanner.findAngles(
+                    new OpeningLedgePlanner.Block(launchFace.x, launchFace.y, launchFace.z),
+                    launchFace.sx, launchFace.sz, shape.toArray(new OpeningLedgePlanner.LocalBox[shape.size()]),
+                    new OpeningLedgePlanner.Vec3(eye.x, eye.y, eye.z), backYaw, reach,
+                    preferredHeight, live, new OpeningLedgePlanner.Raycaster() {
+                        @Override public OpeningLedgePlanner.Hit raycast(OpeningLedgePlanner.Vec3 start,
+                                                                          OpeningLedgePlanner.Vec3 end) {
+                            try {
+                                Object raw = worldRayTrace(world,
+                                        new BridgeAimPlanner.Vec3(start.x, start.y, start.z),
+                                        new BridgeAimPlanner.Vec3(end.x, end.y, end.z));
+                                BridgeAimPlanner.Face face = faceFromHit(raw);
+                                Object hitVector = readField(raw, new String[]{"hitVec", "field_72307_f"});
+                                if (hitVector == null) hitVector = invokeNoArgs(raw, new String[]{"getHitVec"});
+                                if (face == null || hitVector == null) return null;
+                                BridgeAimPlanner.Vec3 point = vector(hitVector);
+                                return new OpeningLedgePlanner.Hit(face,
+                                        new OpeningLedgePlanner.Vec3(point.x, point.y, point.z));
+                            } catch (Throwable ignored) { return null; }
+                        }
+                    }, new OpeningLedgePlanner.PlacementValidator() {
+                        @Override public boolean canPlace(OpeningLedgePlanner.Hit hit, boolean requestedLive) {
+                            try { return canPlaceOpening(world, player, hit, requestedLive); }
+                            catch (Throwable ignored) { return false; }
+                        }
+                    });
+            return aim == null ? null : new float[]{aim.yaw, aim.pitch};
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static List<OpeningLedgePlanner.LocalBox> collisionShape(Object world, Object player,
+                                                                       BridgeAimPlanner.Face ledge) throws Exception {
+        List<OpeningLedgePlanner.LocalBox> result = new ArrayList<OpeningLedgePlanner.LocalBox>();
+        Object rawPlayerBox = readField(player, new String[]{"boundingBox", "field_70121_D"});
+        if (rawPlayerBox == null) rawPlayerBox = invokeNoArgs(player, new String[]{"getEntityBoundingBox", "func_174813_aQ"});
+        if (rawPlayerBox == null) return result;
+        Class<?> posType = findBlockPosType(world);
+        Object pos = makeBlockPos(posType, ledge.x, ledge.y, ledge.z);
+        Object state = invokeOneArg(world, pos, new String[]{"getBlockState", "func_180495_p", "p"});
+        if (state == null) return result;
+        Object block = invokeNoArgs(state, new String[]{"getBlock", "func_177230_c", "c"});
+        if (block == null) return result;
+        Class<?> aabbType = rawPlayerBox.getClass();
+        Object mask = makeAabb(aabbType, ledge.x - .01, ledge.y - .01, ledge.z - .01,
+                ledge.x + 1.01, ledge.y + 1.01, ledge.z + 1.01);
+        List<Object> boxes = new ArrayList<Object>();
+        boolean queried = false;
+        for (Class<?> c = block.getClass(); c != null && !queried; c = c.getSuperclass()) {
+            for (Method method : c.getDeclaredMethods()) {
+                Class<?>[] p = method.getParameterTypes();
+                if (p.length != 6 || !p[0].isInstance(world) || !p[1].isInstance(pos)
+                        || !p[2].isInstance(state) || !p[3].isInstance(mask)
+                        || !List.class.isAssignableFrom(p[4])
+                        || !(p[5].isInstance(player) || p[5] == Object.class)) continue;
+                try {
+                    method.setAccessible(true);
+                    method.invoke(block, world, pos, state, mask, boxes, player);
+                    queried = true;
+                    break;
+                } catch (Throwable ignored) { }
+            }
+        }
+        if (!queried) return result;
+        for (Object box : boxes) {
+            double minX = component(box, new String[]{"minX", "field_72340_a"}) - ledge.x;
+            double minY = component(box, new String[]{"minY", "field_72338_b"}) - ledge.y;
+            double minZ = component(box, new String[]{"minZ", "field_72339_c"}) - ledge.z;
+            double maxX = component(box, new String[]{"maxX", "field_72336_d"}) - ledge.x;
+            double maxY = component(box, new String[]{"maxY", "field_72337_e"}) - ledge.y;
+            double maxZ = component(box, new String[]{"maxZ", "field_72334_f"}) - ledge.z;
+            result.add(new OpeningLedgePlanner.LocalBox(minX, minY, minZ, maxX, maxY, maxZ));
+        }
+        return result;
+    }
+
+    private static Class<?> findBlockPosType(Object world) throws Exception {
+        for (Class<?> c = world.getClass(); c != null; c = c.getSuperclass()) {
+            for (Method method : c.getDeclaredMethods()) {
+                Class<?>[] p = method.getParameterTypes();
+                if (p.length == 1 && hasIntTripleConstructor(p[0])
+                        && !method.getReturnType().isPrimitive()
+                        && (method.getName().equals("getBlockState") || method.getName().equals("func_180495_p")
+                            || method.getName().equals("p"))) return p[0];
+            }
+        }
+        throw new NoSuchMethodException("BlockPos parameter type");
+    }
+
+    private static boolean hasIntTripleConstructor(Class<?> type) {
+        for (Constructor<?> ctor : type.getDeclaredConstructors()) {
+            Class<?>[] p = ctor.getParameterTypes();
+            if (p.length == 3 && p[0] == int.class && p[1] == int.class && p[2] == int.class) return true;
+        }
+        return false;
+    }
+
+    private static Object makeBlockPos(Class<?> type, int x, int y, int z) throws Exception {
+        for (Constructor<?> ctor : type.getDeclaredConstructors()) {
+            Class<?>[] p = ctor.getParameterTypes();
+            if (p.length == 3 && p[0] == int.class && p[1] == int.class && p[2] == int.class) {
+                ctor.setAccessible(true);
+                return ctor.newInstance(x, y, z);
+            }
+        }
+        throw new NoSuchMethodException("BlockPos(int,int,int)");
+    }
+
+    private static Object makeAabb(Class<?> type, double minX, double minY, double minZ,
+                                   double maxX, double maxY, double maxZ) throws Exception {
+        for (Constructor<?> ctor : type.getDeclaredConstructors()) {
+            Class<?>[] p = ctor.getParameterTypes();
+            if (p.length == 6 && isNumber(p[0]) && isNumber(p[1]) && isNumber(p[2])
+                    && isNumber(p[3]) && isNumber(p[4]) && isNumber(p[5])) {
+                ctor.setAccessible(true);
+                return ctor.newInstance(minX, minY, minZ, maxX, maxY, maxZ);
+            }
+        }
+        throw new NoSuchMethodException("AxisAlignedBB(double x6)");
+    }
+
+    private static Object invokeOneArg(Object owner, Object argument, String[] names) throws Exception {
+        if (owner == null || argument == null) return null;
+        for (String name : names) {
+            for (Class<?> c = owner.getClass(); c != null; c = c.getSuperclass()) {
+                for (Method method : c.getDeclaredMethods()) {
+                    if (!method.getName().equals(name) || method.getParameterTypes().length != 1
+                            || !method.getParameterTypes()[0].isInstance(argument)) continue;
+                    method.setAccessible(true);
+                    try { return method.invoke(owner, argument); } catch (Throwable ignored) { }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static boolean canPlaceOpening(Object world, Object player,
+                                           OpeningLedgePlanner.Hit hit, boolean live) throws Exception {
+        Object stack = invokeNoArgs(player, new String[]{"getHeldItem", "func_70694_bm"});
+        Object item = invokeNoArgs(stack, new String[]{"getItem", "func_77973_b"});
+        if (item == null || !isItemBlock(item.getClass())) return false;
+        Object rawHit = playerRayTrace(player, interactionRange(readMinecraft(player), player));
+        if (rawHit == null) return false;
+        Object clickedPos = invokeNoArgs(rawHit, new String[]{"getBlockPos", "func_178782_a"});
+        if (clickedPos == null) clickedPos = readField(rawHit, new String[]{"blockPos", "field_178783_e"});
+        Object side = readField(rawHit, new String[]{"sideHit", "field_178784_b"});
+        if (clickedPos == null || side == null) return false;
+        int bx=(int)component(clickedPos,new String[]{"getX","func_177958_n","x"});
+        int by=(int)component(clickedPos,new String[]{"getY","func_177956_o","y"});
+        int bz=(int)component(clickedPos,new String[]{"getZ","func_177952_p","z"});
+        Object state = invokeOneArg(world, clickedPos, new String[]{"getBlockState","func_180495_p","p"});
+        Object block = invokeNoArgs(state, new String[]{"getBlock","func_177230_c","c"});
+        boolean replaceable = false;
+        if (block != null) {
+            for (Class<?> c=block.getClass(); c!=null; c=c.getSuperclass()) {
+                for (Method method:c.getDeclaredMethods()) {
+                    Class<?>[] p=method.getParameterTypes();
+                    if(p.length==2 && p[0].isInstance(world) && p[1].isInstance(clickedPos)
+                            && (method.getName().equals("isReplaceable") || method.getName().equals("func_149688_o")
+                                || method.getName().equals("a"))) {
+                        try {method.setAccessible(true);Object value=method.invoke(block,world,clickedPos);
+                            if(value instanceof Boolean)replaceable=((Boolean)value).booleanValue();}catch(Throwable ignored){}
+                    }
+                }
+            }
+        }
+        int sideX=sideOffset(side,"X"),sideY=sideOffset(side,"Y"),sideZ=sideOffset(side,"Z");
+        int destX=bx+(replaceable?0:sideX),destY=by+(replaceable?0:sideY),destZ=bz+(replaceable?0:sideZ);
+        if(destX!=launchFace.destinationX()||destY!=launchFace.destinationY()||destZ!=launchFace.destinationZ())return false;
+        if(!live) {
+            Object rawBox=readField(player,new String[]{"boundingBox","field_70121_D"});
+            if(rawBox!=null) {
+                double minX=component(rawBox,new String[]{"minX","field_72340_a"});
+                double minY=component(rawBox,new String[]{"minY","field_72338_b"});
+                double minZ=component(rawBox,new String[]{"minZ","field_72339_c"});
+                double maxX=component(rawBox,new String[]{"maxX","field_72336_d"});
+                double maxY=component(rawBox,new String[]{"maxY","field_72337_e"});
+                double maxZ=component(rawBox,new String[]{"maxZ","field_72334_f"});
+                if(maxX>destX&&minX<destX+1&&maxY>destY&&minY<destY+1&&maxZ>destZ&&minZ<destZ+1)return true;
+            }
+        }
+        for(Class<?> c=item.getClass();c!=null;c=c.getSuperclass()) {
+            for(Method method:c.getDeclaredMethods()) {
+                Class<?>[] p=method.getParameterTypes();
+                if(p.length==5 && p[0].isInstance(world)&&p[1].isInstance(clickedPos)
+                        && p[2].isInstance(side)&&p[3].isInstance(player)&&p[4].isInstance(stack)
+                        && (method.getName().equals("canPlaceBlockOnSide")||method.getName().equals("func_150936_a")
+                            || method.getName().equals("a"))) {
+                    try {method.setAccessible(true);Object value=method.invoke(item,world,clickedPos,side,player,stack);
+                        if(value instanceof Boolean)return ((Boolean)value).booleanValue();}catch(Throwable ignored){}
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isItemBlock(Class<?> type) {
+        for(Class<?> c=type;c!=null;c=c.getSuperclass())
+            if("ItemBlock".equals(c.getSimpleName())||"net.minecraft.item.ItemBlock".equals(c.getName()))return true;
+        return false;
+    }
+
+    private static Object readMinecraft(Object player) {
+        try { return invokeNoArgs(player, new String[]{"getMinecraft"}); }
+        catch (Throwable ignored) { return null; }
     }
 
     /** Apply the original OpeningLedge lateral-drift correction to the in-game camera yaw. */
