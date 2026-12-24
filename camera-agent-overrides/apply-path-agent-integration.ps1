@@ -12,7 +12,7 @@ Copy-Item $aimAdapterSource (Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/B
 $motionSource = Join-Path $PSScriptRoot 'motion'
 $motionTarget = Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/motion'
 New-Item -ItemType Directory -Path $motionTarget -Force | Out-Null
-foreach ($name in @('AimRandom.java','BridgeCycle.java','BridgeAimPlanner.java','ClassicReboundPlanner.java','ClickCadence.java','FlatLine.java','OpeningLedgePlanner.java','SpeedFinishPlanner.java','SpeedPitch.java','TurnKeys.java','TurnPath.java')) {
+foreach ($name in @('AimRandom.java','BridgeCycle.java','BridgeAimPlanner.java','ClickCadence.java','FlatLine.java','OpeningLedgePlanner.java','SpeedFinishPlanner.java','SpeedPitch.java','TurnKeys.java','TurnPath.java')) {
     $source = Join-Path $motionSource $name
     if (!(Test-Path $source)) { throw "Missing Speed Telly camera core: $source" }
     Copy-Item $source (Join-Path $motionTarget $name) -Force
@@ -277,8 +277,8 @@ $commands = @'
                     ||!finite((float)sideSpeed)||!finite((float)maxYaw)||!finite((float)tail)
                     ||!finite((float)sideTarget)||!finite((float)lead)||!finite((float)preferredYaw)
                     ||(!Double.isNaN(inset)&&!finite((float)inset))) return "ERR invalid-rebound";
-            dev.ayoub.replay.motion.ClassicReboundPlanner.Launch plan =
-                    dev.ayoub.replay.motion.ClassicReboundPlanner.choose(along,side,alongSpeed,sideSpeed,
+            dev.ayoub.replay.motion.SpeedFinishPlanner.ClassicReboundPlanner.Launch plan =
+                    dev.ayoub.replay.motion.SpeedFinishPlanner.ClassicReboundPlanner.choose(along,side,alongSpeed,sideSpeed,
                             maxYaw,tail,sideTarget,lead,preferredYaw,inset,centered);
             return "REBOUND "+plan.yaw+" "+(plan.diagonal?1:0)+" "+(plan.firstAirDiagonal?1:0)
                     +" "+(plan.thirdAirBack?1:0)+" "+(plan.secondAirSide?1:0)+" "+plan.cost;
