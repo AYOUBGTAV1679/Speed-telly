@@ -38,6 +38,7 @@ public final class CameraControlConformanceTest {
         testSpeedFinishWindowAndTrajectory();
         testSprintBridgeMovementTimingPrimitives();
         testClassicReboundSearch();
+        testFlatBridgePlanner();
         testOpeningLedgeApproachYaw();
         testOpeningLedgeRunwayAndSetupPlanning();
         testOpeningLedgeDescendingInput();
@@ -48,6 +49,25 @@ public final class CameraControlConformanceTest {
         testRuntimeOpeningAimUsesCollisionGeometry();
         testRuntimeOpeningRunwayDecisionAndSetupInput();
         System.out.println("CameraControlConformanceTest: PASS");
+    }
+
+    private static void testFlatBridgePlanner() {
+        if (FlatBridgePlanner.ticksToFloor(5.0,0.0,4.0) < 1
+                || FlatBridgePlanner.ticksToFloor(5.0,-.1,4.0) > 20)
+            throw new AssertionError("FlatBridge floor prediction returned an invalid tick count.");
+        if (!FlatBridgePlanner.canReachFive(.950,4.5)
+                || FlatBridgePlanner.canReachFive(.949,4.5))
+            throw new AssertionError("FlatBridge five-block reach threshold must remain inclusive at .450.");
+        FlatBridgePlanner.Vec outward=new FlatBridgePlanner.Vec(0,0,1);
+        FlatBridgePlanner.Vec position=new FlatBridgePlanner.Vec(.5,0,-.2);
+        FlatBridgePlanner.Vec velocity=new FlatBridgePlanner.Vec(0,0,.22);
+        int correction=FlatBridgePlanner.sprintStrafe(position,velocity,outward,
+                new FlatBridgePlanner.Vec(0,0,1),.465,9,.3,true);
+        if(correction < -1 || correction > 1)
+            throw new AssertionError("FlatBridge sprint correction must be -1, 0 or +1.");
+        if(FlatBridgePlanner.sprintStrafe(position,velocity,outward,
+                new FlatBridgePlanner.Vec(0,0,1),.465,9,.3,false)!=0)
+            throw new AssertionError("FlatBridge must not request a sprint correction when sprint is inactive.");
     }
 
     private static void testLookEquationAndHeadSynchronization() throws Exception {
