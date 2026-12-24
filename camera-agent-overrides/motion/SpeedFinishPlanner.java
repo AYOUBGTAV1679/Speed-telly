@@ -235,7 +235,7 @@ public final class SpeedFinishPlanner {
 
     private static ClassicPlan fitFirstThree(Trajectory t,Window[][] w,int first,int fourth,int end,boolean capLast,boolean allowEarlyDip) {
         Window pen=w[3][fourth],last=w[4][end]; ClassicPlan best=null,gradual=null; float marginBest=0;
-        for(int a=first;a<=fourth-3;a++) {
+        for(int a=first;a<=first;a++) {
             Window one=w[0][a]; if(one==null)continue;
             for(int b=a+1;b<fourth-1;b++) {
                 Window two=w[1][b]; if(two==null)continue;
