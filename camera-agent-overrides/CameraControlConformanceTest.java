@@ -428,6 +428,20 @@ public final class CameraControlConformanceTest {
         BridgeAimPlanner.Vec3[] noSprint = plan.predictEntryInputs(0L,0,25.0f,1,false,false);
         double noSprintMagnitude=Math.sqrt(noSprint[0].x*noSprint[0].x+noSprint[0].z*noSprint[0].z);
         assertNear("source non-sprint entry movement magnitude",(float)noSprintMagnitude,.0196f,.0005f);
+
+        BridgeAimPlanner.Vec3[] timedApproach=plan.predictEntryInputs(
+                0L,0,25.0f,1,false,true,1200L,400L,800L);
+        double expectedSide=Math.toRadians(25.0+90.0);
+        assertNear("approachSideTick forces sector two",(float)timedApproach[0].x,
+                (float)(-Math.sin(expectedSide)*.0196),.001f);
+        double expectedBack=Math.toRadians(25.0+180.0);
+        assertNear("approachBackTick forces sector four",(float)timedApproach[1].x,
+                (float)(-Math.sin(expectedBack)*.0196),.001f);
+        BridgeAimPlanner.Vec3[] expiredApproach=plan.predictEntryInputs(
+                0L,0,25.0f,1,false,true,399L,-1L,-1L);
+        double baseAngle=Math.toRadians(25.0);
+        assertNear("side-air sector expires after sideAirEnd",(float)expiredApproach[0].x,
+                (float)(-Math.sin(baseAngle)*.02548),.001f);
     }
 
     private static void testSpeedFinishWindowAndTrajectory() {
