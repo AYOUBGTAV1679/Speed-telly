@@ -265,7 +265,7 @@ $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '    
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)
             if kind == "opening":
                 self.camera.opening_aim(self.camera_base_yaw + turn, 0.5, 1.5)')
-if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)') -or !$py.Contains('self.camera.opening_aim(')) {
+if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)') -or !$py.Contains('self.camera.opening_aim(')) {
     throw 'Python camera client/Engine is missing the OpeningLedge command or full Java camera path connection.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
