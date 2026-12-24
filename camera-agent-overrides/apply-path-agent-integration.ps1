@@ -227,6 +227,6 @@ if ($readme.Contains($oldPortNote)) { $readme = $readme.Replace($oldPortNote, $n
 $oldTest = '- اختبار Java Agent القياسي على Mock Minecraft JVM: PASS.' + $nl + '- اختبار معادلة setAngles ومزامنة yaw-head على JVM تجريبية: PASS.'
 $newTest = '- اختبار Java Agent على Mock Minecraft JVM: PASS.' + $nl + '- اختبارات TurnPath وFlatLine وSpeedPitch وBridgeAimPlanner: PASS.' + $nl + '- اختبار معادلة setAngles ومزامنة yaw-head: PASS.'
 if ($readme.Contains($oldTest)) { $readme = $readme.Replace($oldTest, $newTest) }
-if (!$readme.Contains('تم نقل TurnPath وFlatLine وSpeedPitch من نواة Speed Telly')) { throw 'README camera core documentation was not updated.' }
+if (!$readme.Contains('تم ربط TurnPath وFlatLine وSpeedPitch داخل Java Camera Agent')) { throw 'README camera core documentation was not updated.' }
 [IO.File]::WriteAllText($readmePath, $readme, [Text.UTF8Encoding]::new($false))
 Write-Host 'Connected the desktop controller to the original in-game camera path planner and updated release documentation.'
