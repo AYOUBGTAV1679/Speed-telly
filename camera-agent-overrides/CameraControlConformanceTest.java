@@ -37,6 +37,7 @@ public final class CameraControlConformanceTest {
         testOpeningLedgeApproachYaw();
         testOpeningLedgeExposedFaceAim();
         testRuntimeCapturesPlayerTrajectory();
+        testRuntimeOpeningAimUsesCollisionGeometry();
         System.out.println("CameraControlConformanceTest: PASS");
     }
 
@@ -129,9 +130,12 @@ public final class CameraControlConformanceTest {
         public MockVec3(double x, double y, double z) { xCoord=x; yCoord=y; zCoord=z; }
     }
     public static final class MockPos {
-        public int getX() { return 0; }
-        public int getY() { return 0; }
-        public int getZ() { return 4; }
+        public final int x,y,z;
+        public MockPos() { this(0,4,4); }
+        public MockPos(int x,int y,int z) { this.x=x;this.y=y;this.z=z; }
+        public int getX() { return x; }
+        public int getY() { return y; }
+        public int getZ() { return z; }
     }
     public static final class MockSide {
         public int getFrontOffsetX() { return 0; }
@@ -141,12 +145,38 @@ public final class CameraControlConformanceTest {
     public static final class MockHit {
         public final MockPos blockPos = new MockPos();
         public final MockSide sideHit = new MockSide();
+        public final MockVec3 hitVec = new MockVec3(.5,4.5,4.0);
+    }
+    public static final class MockAabb {
+        public final double minX,minY,minZ,maxX,maxY,maxZ;
+        public MockAabb() { this(.2,4.0,.2,.8,5.8,.8); }
+        public MockAabb(double minX,double minY,double minZ,double maxX,double maxY,double maxZ) {
+            this.minX=minX;this.minY=minY;this.minZ=minZ;
+            this.maxX=maxX;this.maxY=maxY;this.maxZ=maxZ;
+        }
+    }
+    public static final class MockBlock {
+        public boolean isReplaceable(MockWorld world,MockPos pos) { return false; }
+        public void addCollisionBoxesToList(MockWorld world,MockPos pos,MockBlockState state,
+                                            MockAabb mask,java.util.List<Object> boxes,MockAimPlayer player) {
+            boxes.add(new MockAabb(pos.x,pos.y,pos.z,pos.x+1,pos.y+1,pos.z+1));
+        }
+    }
+    public static final class MockBlockState {
+        private final MockBlock block = new MockBlock();
+        public MockBlock getBlock() { return block; }
     }
     public static final class MockWorld {
         public MockHit rayTraceBlocks(MockVec3 start, MockVec3 end, boolean a, boolean b, boolean c) { return new MockHit(); }
+        public MockBlockState getBlockState(MockPos pos) { return new MockBlockState(); }
     }
-    public static final class MockAabb {
-        public final double minX=.2, minY=4.0, minZ=.2, maxX=.8, maxY=5.8, maxZ=.8;
+    public static final class MockItemBlock {
+        public boolean canPlaceBlockOnSide(MockWorld world,MockPos pos,MockSide side,
+                                            MockAimPlayer player,MockStack stack) { return true; }
+    }
+    public static final class MockStack {
+        private final MockItemBlock item = new MockItemBlock();
+        public MockItemBlock getItem() { return item; }
     }
     public static final class MockAimPlayer {
         public double lastRayTraceReach;
@@ -156,6 +186,7 @@ public final class CameraControlConformanceTest {
         public boolean onGround=false;
         public MockHit hit = new MockHit();
         public MockAabb getEntityBoundingBox() { return new MockAabb(); }
+        public MockStack getHeldItem() { return new MockStack(); }
         public MockHit rayTrace(double reach, float partialTicks) { lastRayTraceReach = reach; return hit; }
         public MockVec3 getPositionEyes(float partialTicks) { return new MockVec3(.5, 5.62, .5); }
     }
@@ -177,6 +208,19 @@ public final class CameraControlConformanceTest {
     public static final class MockSrgHit {
         public final MockSrgPos field_178783_e = new MockSrgPos();
         public final MockSrgFacing field_178784_b = MockSrgFacing.NORTH;
+    }
+
+    private static void testRuntimeOpeningAimUsesCollisionGeometry() {
+        BridgeAimRuntimeAdapter.reset();
+        MockAimMinecraft mc = new MockAimMinecraft();
+        MockAimPlayer player = new MockAimPlayer();
+        BridgeAimRuntimeAdapter.begin(mc, player, "SPEED");
+        float[] aim = BridgeAimRuntimeAdapter.openingAim(mc, player, 0.0f, .5, false);
+        if (aim == null)
+            throw new AssertionError("OpeningLedge runtime must query collision boxes and validate its exact ray hit.");
+        assertNear("OpeningLedge runtime yaw", aim[0], 0, .001);
+        assertFinite("OpeningLedge runtime pitch", aim[1]);
+        BridgeAimRuntimeAdapter.reset();
     }
 
     private static void testRuntimeCapturesPlayerTrajectory() throws Exception {
