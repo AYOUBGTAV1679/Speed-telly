@@ -350,7 +350,7 @@ public final class BridgeAimRuntimeAdapter {
                         || !(p[5].isInstance(player) || p[5] == Object.class)) continue;
                 try {
                     method.setAccessible(true);
-                    method.invoke(block, world, pos, state, mask, boxes, player);
+                    method.invoke(block, world, pos, state, mask, boxes, null);
                     queried = true;
                     break;
                 } catch (Throwable ignored) { }
@@ -409,38 +409,57 @@ public final class BridgeAimRuntimeAdapter {
     }
 
     private static OpeningLedgePlanner.Block currentFooting(Object world,Object player) throws Exception {
-        Object raw = readField(player,new String[]{"boundingBox","field_70121_D"});
+        double px=component(player,new String[]{"posX","field_70165_t"});
+        double py=component(player,new String[]{"posY","field_70163_u"});
+        double pz=component(player,new String[]{"posZ","field_70161_v"});
+        Object ground=readField(player,new String[]{"onGround","field_70122_E"});
+        if(!(ground instanceof Boolean)||!((Boolean)ground).booleanValue())
+            return launchBase(world,player,floor(px),floor(py-.001),floor(pz));
+        Object raw=readField(player,new String[]{"boundingBox","field_70121_D"});
         if(raw==null)raw=invokeNoArgs(player,new String[]{"getEntityBoundingBox","func_174813_aQ"});
-        if(raw==null)return null;
+        if(raw==null)return launchBase(world,player,floor(px),floor(py-.001),floor(pz));
         double minX=component(raw,new String[]{"minX","field_72340_a"});
         double minY=component(raw,new String[]{"minY","field_72338_b"});
         double minZ=component(raw,new String[]{"minZ","field_72339_c"});
         double maxX=component(raw,new String[]{"maxX","field_72336_d"});
         double maxZ=component(raw,new String[]{"maxZ","field_72334_f"});
-        double px=component(player,new String[]{"posX","field_70165_t"});
-        double pz=component(player,new String[]{"posZ","field_70161_v"});
-        int x0=floor(minX),x1=floor(maxX-1e-7),z0=floor(minZ),z1=floor(maxZ-1e-7);
-        int y0=floor(minY);
-        OpeningLedgePlanner.Block best=null;
+        OpeningLedgePlanner.Block support=findSupport(world,player,minX,minY,minZ,maxX,maxZ,px,py,pz);
+        if(support!=null)return launchBase(world,player,support.x,support.y,support.z);
+        double prevX=component(player,new String[]{"prevPosX","field_70169_q"});
+        double prevZ=component(player,new String[]{"prevPosZ","field_70166_s"});
+        support=findSupport(world,player,minX+prevX-px,minY,minZ+prevZ-pz,
+                maxX+prevX-px,maxZ+prevZ-pz,px,py,pz);
+        if(support!=null)return launchBase(world,player,support.x,support.y,support.z);
+        return launchBase(world,player,floor(px),floor(py-.001),floor(pz));
+    }
+
+    private static OpeningLedgePlanner.Block findSupport(Object world,Object player,
+            double minX,double minY,double minZ,double maxX,double maxZ,
+            double playerX,double playerY,double playerZ) throws Exception {
+        int x0=floor(minX),x1=floor(maxX),z0=floor(minZ),z1=floor(maxZ);
+        int y=floor(minY-.001);
         double bestDistance=Double.POSITIVE_INFINITY;
-        for(int x=x0;x<=x1;x++)for(int z=z0;z<=z1;z++)for(int y=y0-1;y<=y0;y++) {
+        OpeningLedgePlanner.Block best=null;
+        for(int x=x0;x<=x1;x++)for(int z=z0;z<=z1;z++) {
             List<OpeningLedgePlanner.LocalBox> shape=collisionShape(world,player,
                     new BridgeAimPlanner.Face(x,y,z,0,0,1));
             for(OpeningLedgePlanner.LocalBox box:shape) {
                 if(Math.abs(y+box.maxY-minY)>.001)continue;
-                double worldMinX=x+box.minX,worldMaxX=x+box.maxX;
-                double worldMinZ=z+box.minZ,worldMaxZ=z+box.maxZ;
-                if(maxX<=worldMinX||minX>=worldMaxX||maxZ<=worldMinZ||minZ>=worldMaxZ)continue;
-                double dx=px-(x+.5),dz=pz-(z+.5),distance=dx*dx+dz*dz;
+                double wx0=x+box.minX,wx1=x+box.maxX,wz0=z+box.minZ,wz1=z+box.maxZ;
+                if(maxX<=wx0||minX>=wx1||maxZ<=wz0||minZ>=wz1)continue;
+                double dx=x+.5-playerX,dz=z+.5-playerZ,distance=dx*dx+dz*dz;
                 if(distance<bestDistance) {
-                    int baseY=isCarpet(world,player,x,y,z)?y-1:y;
-                    best=new OpeningLedgePlanner.Block(x,baseY,z);
                     bestDistance=distance;
+                    best=new OpeningLedgePlanner.Block(x,y,z);
                 }
             }
         }
-        if(best!=null)return best;
-        return new OpeningLedgePlanner.Block(floor(px),y0-1,floor(pz));
+        return best;
+    }
+
+    private static OpeningLedgePlanner.Block launchBase(Object world,Object player,int x,int y,int z) throws Exception {
+        return isCarpet(world,player,x,y,z)
+                ?new OpeningLedgePlanner.Block(x,y-1,z):new OpeningLedgePlanner.Block(x,y,z);
     }
 
     private static OpeningLedgePlanner.Surface openingSupportAt(Object world,Object player,
