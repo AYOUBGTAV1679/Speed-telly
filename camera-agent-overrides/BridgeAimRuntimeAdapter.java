@@ -748,7 +748,7 @@ public final class BridgeAimRuntimeAdapter {
                         @Override public OpeningLedgePlanner.Vec3 adjust(OpeningLedgePlanner.Aabb body,
                                                                           OpeningLedgePlanner.Vec3 requested) {
                             try { return clipMovement(world,player,body,requested); }
-                            catch(Throwable ignored) { return requested; }
+                            catch(Throwable ignored) { return null; }
                         }
                     });
         } catch(Throwable ignored) { return true; }
@@ -830,7 +830,7 @@ public final class BridgeAimRuntimeAdapter {
             OpeningLedgePlanner.Aabb bounds,OpeningLedgePlanner.Vec3 v) throws Exception {
         Object rawPlayerBox=readField(player,new String[]{"boundingBox","field_70121_D"});
         if(rawPlayerBox==null)rawPlayerBox=invokeNoArgs(player,new String[]{"getEntityBoundingBox","func_174813_aQ"});
-        if(rawPlayerBox==null)return v;
+        if(rawPlayerBox==null)return null;
         Class<?> boxType=rawPlayerBox.getClass();
         Object moving=makeAabb(boxType,bounds.minX,bounds.minY,bounds.minZ,bounds.maxX,bounds.maxY,bounds.maxZ);
         Object swept=makeAabb(boxType,bounds.minX+Math.min(0,v.x),bounds.minY+Math.min(0,v.y),
@@ -859,7 +859,7 @@ public final class BridgeAimRuntimeAdapter {
                 if(v instanceof Number)return ((Number)v).doubleValue();
             } catch(NoSuchMethodException ignored) { }
         }
-        return amount;
+        throw new NoSuchMethodException("AxisAlignedBB.calculate"+axis+"Offset");
     }
 
     private static Object offsetAabb(Object box,double x,double y,double z) throws Exception {
