@@ -19,6 +19,7 @@ public final class BridgeAimRuntimeAdapter {
     private static final double DEFAULT_REACH = 4.5;
     private static BridgeAimPlanner.Face launchFace;
     private static OpeningLedgePlanner.Runway plannedOpeningRunway;
+    private static boolean openingShortSlabSetup;
     private static BridgeAimPlanner.Pattern activePattern = BridgeAimPlanner.Pattern.DIRECT;
     private static int previousIndex = -1;
     private static boolean launchCaptureAttempted;
@@ -37,6 +38,7 @@ public final class BridgeAimRuntimeAdapter {
     public static synchronized void reset() {
         launchFace = null;
         plannedOpeningRunway = null;
+        openingShortSlabSetup = false;
         activePattern = BridgeAimPlanner.Pattern.DIRECT;
         previousIndex = -1;
         launchCaptureAttempted = false;
@@ -483,6 +485,67 @@ public final class BridgeAimRuntimeAdapter {
     }
 
 
+
+    /**
+     * Snapshot the source opener's short-slab/planned-setup state from the live
+     * player and collision world. Bit 0=onBottomLip, bit 1=shortSlabSetup,
+     * bit 2=plannedSetup, bit 3=stationaryLip, bit 4=collidedHorizontally.
+     * Distances are returned in thousandths of a block to keep the wire protocol
+     * integer-only and deterministic.
+     */
+    public static synchronized long[] openingSetupProfile(Object minecraft,Object player) {
+        if(minecraft==null||player==null||launchFace==null||!horizontal(launchFace))
+            return new long[]{0L,0L,0L};
+        try {
+            Object world=worldOf(minecraft);
+            if(world==null)return new long[]{0L,0L,0L};
+            double x=component(player,new String[]{"posX","field_70165_t"});
+            double y=component(player,new String[]{"posY","field_70163_u"});
+            double z=component(player,new String[]{"posZ","field_70161_v"});
+            BridgeAimPlanner.Vec3 velocity=entityVelocity(player);
+            OpeningLedgePlanner.Block footing=currentFooting(world,player);
+            boolean onBottomLip=footing!=null&&footing.x==launchFace.x
+                    &&footing.y==launchFace.y&&footing.z==launchFace.z;
+            boolean partial=!isFullCube(world,launchFace);
+            boolean bottom=bottomSlab(world,launchFace);
+            boolean shortSlab=onBottomLip&&partial&&bottom;
+            boolean planned=y>=launchFace.y+2.0;
+            boolean stationary=onBottomLip&&Math.sqrt(velocity.x*velocity.x+velocity.z*velocity.z)<.10;
+            Object collided=readField(player,new String[]{"isCollidedHorizontally","field_70123_F"}); // mapping fallback below
+            boolean collidedHorizontally=Boolean.TRUE.equals(collided);
+            if(!collidedHorizontally) {
+                Object alternate=readField(player,new String[]{"isCollidedHorizontally","field_701 collid"});
+                collidedHorizontally=Boolean.TRUE.equals(alternate);
+            }
+            double setupRoom=0.0;
+            double edgeDistance=OpeningLedgePlanner.distanceToEdge(
+                    new OpeningLedgePlanner.Vec3(x,y,z),
+                    new OpeningLedgePlanner.Block(launchFace.x,launchFace.y,launchFace.z),
+                    launchFace.sx,launchFace.sz);
+            if(onBottomLip) {
+                final Object probeWorld=world;
+                final Object probePlayer=player;
+                OpeningLedgePlanner.SurfaceProbe probe=new OpeningLedgePlanner.SurfaceProbe() {
+                    @Override public OpeningLedgePlanner.Surface supportAt(
+                            OpeningLedgePlanner.Vec3 point,OpeningLedgePlanner.Surface previous,double maxStep) {
+                        try { return openingSupportAt(probeWorld,probePlayer,point,previous,maxStep); }
+                        catch(Throwable ignored) { return null; }
+                    }
+                };
+                setupRoom=OpeningLedgePlanner.supportedSetupRoom(
+                        new OpeningLedgePlanner.Vec3(x,y,z),
+                        new OpeningLedgePlanner.Block(launchFace.x,launchFace.y,launchFace.z),
+                        launchFace.sx,launchFace.sz,probe,y);
+            }
+            long mask=(onBottomLip?1L:0L)|(shortSlab?2L:0L)|(planned?4L:0L)
+                    |(stationary?8L:0L)|(collidedHorizontally?16L:0L);
+            openingShortSlabSetup=shortSlab;
+            return new long[]{mask,Math.round(setupRoom*1000.0),Math.round(edgeDistance*1000.0)};
+        } catch(Throwable ignored) {
+            return new long[]{0L,0L,0L};
+        }
+    }
+
     /**
      * Complete the live RUN_UP_FLIGHT handoff from SprintBridge:
      * wait while the rear footprint is still supported, resolve the actual
@@ -552,7 +615,8 @@ public final class BridgeAimRuntimeAdapter {
                         new OpeningLedgePlanner.Block(launchFace.x,launchFace.y,launchFace.z),
                         launchFace.sx,launchFace.sz,!isFullCube(world,launchFace),y);
             }
-            if(!setupReady&&OpeningLedgePlanner.runwayContinues(surface,rear,laneYaw,probe))
+            if(!openingShortSlabSetup&&!setupReady
+                    &&OpeningLedgePlanner.runwayContinues(surface,rear,laneYaw,probe))
                 return "WAIT";
 
             // A null planned runway is meaningful: SprintBridge passes null
@@ -575,6 +639,7 @@ public final class BridgeAimRuntimeAdapter {
             launchFace=new BridgeAimPlanner.Face(actual.ledge.x,actual.ledge.y,actual.ledge.z,
                     actual.outwardX,0,actual.outwardZ);
             plannedOpeningRunway=actual;
+            openingShortSlabSetup=false;
             if(!openingCanApproach(minecraft,player,laneYaw))return "INVALID";
             return "READY";
         } catch(Throwable ignored) {
@@ -1001,8 +1066,10 @@ public final class BridgeAimRuntimeAdapter {
 
     /** Live port of OpeningLedge.setupAirInput() for a short bottom-slab setup jump. */
     public static synchronized int openingSetupAirInput(Object player) {
-        if (player == null || launchFace == null || !horizontal(launchFace)) return 0;
+        if (player == null || launchFace == null || !horizontal(launchFace)) return 2;
         try {
+            Object grounded=readField(player,new String[]{"onGround","field_70122_E"});
+            if(Boolean.TRUE.equals(grounded))return 2;
             double x=component(player,new String[]{"posX","field_70165_t"});
             double y=component(player,new String[]{"posY","field_70163_u"});
             double z=component(player,new String[]{"posZ","field_70161_v"});
