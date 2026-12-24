@@ -165,7 +165,8 @@ public final class BridgeAimRuntimeAdapter {
                                                   int coastTicks, int coastDelay, int lateCoast,
                                                   int brakeTicks, int strafeSign,
                                                   CameraPathPlan pathPlan, long pathSample) {
-        if (patternName != null && "OPENING".equalsIgnoreCase(patternName)) return currentPitch;
+        if (patternName != null && "OPENING".equalsIgnoreCase(patternName))
+            return openingGroundPitch(minecraft,player,currentPitch,pathPlan,pathSample);
         if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)
                 || !finite(movementYaw)) return currentPitch;
         final BridgeAimPlanner.Pattern pattern = parsePattern(patternName);
@@ -786,6 +787,72 @@ public final class BridgeAimRuntimeAdapter {
     }
 
     /** Apply the original OpeningLedge lateral-drift correction to the in-game camera yaw. */
+    /**
+     * Connects OpeningLedge.landingSight() to the path's source SpeedPitch arc.
+     * It arms once on the first airborne frame, using live 1.8.9 collision shapes.
+     */
+    private static float openingGroundPitch(Object minecraft,Object player,float currentPitch,
+                                             CameraPathPlan pathPlan,long sample) {
+        if(pathPlan==null||player==null||!pathPlan.isOpeningMode())return currentPitch;
+        if(!pathPlan.openingGroundLookArmed()&&launchFace!=null&&horizontal(launchFace)) {
+            try {
+                Object grounded=readField(player,new String[]{"onGround","field_70122_E"});
+                if(Boolean.FALSE.equals(grounded)) {
+                    Object world=worldOf(minecraft);
+                    double x=component(player,new String[]{"posX","field_70165_t"});
+                    double y=component(player,new String[]{"posY","field_70163_u"});
+                    double z=component(player,new String[]{"posZ","field_70161_v"});
+                    Object raw=readField(player,new String[]{"boundingBox","field_70121_D"});
+                    if(raw==null)raw=invokeNoArgs(player,new String[]{"getEntityBoundingBox","func_174813_aQ"});
+                    if(world!=null&&raw!=null) {
+                        OpeningLedgePlanner.Aabb bounds=new OpeningLedgePlanner.Aabb(
+                                component(raw,new String[]{"minX","field_72340_a"}),
+                                component(raw,new String[]{"minY","field_72338_b"}),
+                                component(raw,new String[]{"minZ","field_72339_c"}),
+                                component(raw,new String[]{"maxX","field_72336_d"}),
+                                component(raw,new String[]{"maxY","field_72337_e"}),
+                                component(raw,new String[]{"maxZ","field_72334_f"}));
+                        BridgeAimPlanner.Vec3 velocity=entityVelocity(player);
+                        boolean sprinting=Boolean.TRUE.equals(invokeNoArgs(player,new String[]{"isSprinting","func_70051_ag"}));
+                        OpeningLedgePlanner.PlayerState state=new OpeningLedgePlanner.PlayerState(
+                                new OpeningLedgePlanner.Vec3(x,y,z),
+                                new OpeningLedgePlanner.Vec3(velocity.x,velocity.y,velocity.z),
+                                bounds,(float)component(player,new String[]{"rotationYaw","field_70177_z"}),
+                                component(player,new String[]{"width","field_70130_N"}),.6,.1,0,sprinting);
+                        double runwayY=launchFace.y+(bottomSlab(world,launchFace)?.5:1.0)
+                                +(carpetAbove(world,launchFace)?1.0/16.0:0.0);
+                        double eyeHeight=1.62;
+                        try { eyeHeight=vector(playerEye(player)).y-y; } catch(Throwable ignored) { }
+                        final Object collisionWorld=world;
+                        final Object collisionPlayer=player;
+                        OpeningLedgePlanner.LandingSight sight=OpeningLedgePlanner.landingSight(
+                                state,(float)component(player,new String[]{"rotationYaw","field_70177_z"}),
+                                pathPlan.openingLookAhead(),runwayY,eyeHeight,
+                                new OpeningLedgePlanner.CollisionProbe() {
+                                    @Override public OpeningLedgePlanner.Vec3 adjust(
+                                            OpeningLedgePlanner.Aabb body,OpeningLedgePlanner.Vec3 requested) {
+                                        try { return clipMovement(collisionWorld,collisionPlayer,body,requested); }
+                                        catch(Throwable ignored) { return null; }
+                                    }
+                                },
+                                new OpeningLedgePlanner.SurfaceProbe() {
+                                    @Override public OpeningLedgePlanner.Surface supportAt(
+                                            OpeningLedgePlanner.Vec3 point,OpeningLedgePlanner.Surface previous,
+                                            double maxStep) {
+                                        try { return openingSupportAt(collisionWorld,collisionPlayer,point,previous,maxStep); }
+                                        catch(Throwable ignored) { return null; }
+                                    }
+                                });
+                        if(sight!=null)
+                            pathPlan.beginOpeningLookDown(sample,sight.ticks,currentPitch,sight.pitch,
+                                    pathPlan.openingLookAhead());
+                    }
+                }
+            } catch(Throwable ignored) { }
+        }
+        return pathPlan.openingGroundPitchAt(sample,currentPitch);
+    }
+
     /** Live port of OpeningLedge.setupAirInput() for a short bottom-slab setup jump. */
     public static synchronized int openingSetupAirInput(Object player) {
         if (player == null || launchFace == null || !horizontal(launchFace)) return 0;
