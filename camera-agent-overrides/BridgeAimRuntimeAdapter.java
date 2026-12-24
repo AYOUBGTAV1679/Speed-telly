@@ -27,6 +27,7 @@ public final class BridgeAimRuntimeAdapter {
     private static SpeedFinishPlanner.RecoveryPlan cachedRecoveryPlan;
     private static int cachedPlanIndex = -1;
     private static double cachedPlanFrameTick;
+    private static long cachedPlanFrameSample;
     private static float openingYawOffset;
     private static boolean openingYawOffsetReady;
 
@@ -43,6 +44,7 @@ public final class BridgeAimRuntimeAdapter {
         cachedRecoveryPlan = null;
         cachedPlanIndex = -1;
         cachedPlanFrameTick = 0.0;
+        cachedPlanFrameSample = 0L;
         openingYawOffset = 0.0f;
         openingYawOffsetReady = false;
     }
@@ -261,6 +263,7 @@ public final class BridgeAimRuntimeAdapter {
                         cachedRecoveryPlan = SpeedFinishPlanner.planRecovery(entryTrajectories,
                                 recoveryContext,fiveRecovery,lastLandingEdge);
                         cachedPlanFrameTick = frameTick;
+                        cachedPlanFrameSample = pathSample;
                         cachedPlanIndex = index;
                     }
                 }
@@ -1007,11 +1010,12 @@ public final class BridgeAimRuntimeAdapter {
     }
 
     /** Current optimized movement schedule for the Python key controller. */
-    public static synchronized int[] classicMotionPlan() {
+    public static synchronized long[] classicMotionPlan() {
         if (cachedClassicSearch == null) return null;
-        return new int[]{cachedClassicSearch.earlyCoast,cachedClassicSearch.coastDelay,
+        return new long[]{cachedClassicSearch.earlyCoast,cachedClassicSearch.coastDelay,
                 cachedClassicSearch.lateCoast,cachedClassicSearch.brake,
-                cachedClassicSearch.look.capLast?1:0};
+                cachedClassicSearch.look.capLast?1:0,cachedClassicSearch.landingTicks,
+                cachedClassicSearch.strafeSign,cachedPlanFrameSample};
     }
 
     private static SpeedFinishPlanner.Trajectory captureTrajectory(Object player, float movementYaw,
