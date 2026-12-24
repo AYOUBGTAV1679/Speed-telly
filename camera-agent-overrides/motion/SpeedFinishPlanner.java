@@ -70,6 +70,17 @@ public final class SpeedFinishPlanner {
         return yawLead*acceleration/(span*span);
     }
 
+    /** Exact SpeedFinish placement easing copied from the source camera planner. */
+    public static double placementProgress(double t,double ease) {
+        return t*t*t*(1-(1-ease)*t*(1-t));
+    }
+    public static double placementSlope(double t,double ease) {
+        return t*t*(3+(1-ease)*t*(5*t-4));
+    }
+    public static double placementAcceleration(double t,double ease) {
+        return t*(6+(1-ease)*t*(20*t-12));
+    }
+
     public static final class Aabb {
         public final double minX,minY,minZ,maxX,maxY,maxZ;
         public Aabb(double minX,double minY,double minZ,double maxX,double maxY,double maxZ) {
