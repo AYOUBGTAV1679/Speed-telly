@@ -147,6 +147,14 @@ public final class CameraPathPlan {
      */
     public BridgeAimPlanner.Vec3[] predictEntryInputs(long frameSample,int waitTicks,
             float liveYaw,int returnSign,boolean recoveringFromFour,boolean sprinting) {
+        return predictEntryInputs(frameSample,waitTicks,liveYaw,returnSign,recoveringFromFour,
+                sprinting,-1L,-1L,-1L);
+    }
+
+    /** Source-clock variant for sideAirEnd/approachSideTick/approachBackTick. */
+    public BridgeAimPlanner.Vec3[] predictEntryInputs(long frameSample,int waitTicks,
+            float liveYaw,int returnSign,boolean recoveringFromFour,boolean sprinting,
+            long sideAirEnd,long approachSideTick,long approachBackTick) {
         final int entryTicks=3;
         final int wait=Math.max(0,Math.min(8,waitTicks));
         final long start=(long)wait*TurnPath.SAMPLES_PER_TICK;
@@ -163,8 +171,16 @@ public final class CameraPathPlan {
         for(int i=0;i<inputs.length;i++) {
             long time=(long)(i+1)*TurnPath.SAMPLES_PER_TICK;
             float yaw=time<=start && wait>0?poseAt(frameSample+time)[0]:path.yawAt(time);
-            int sector=(int)Math.round(Math.abs(wrapYaw(yaw-baseYaw))/45.0);
-            sector=Math.max(0,sector);
+            double relativeAngle=Math.abs(wrapYaw(yaw-baseYaw));
+            int sector=Math.max(0,(int)Math.round(relativeAngle/45.0));
+            long absoluteTime=frameSample+time;
+            // SprintBridge.approachSideSector(): 32/67.5-degree side-air bands.
+            if(sideAirEnd>=0L&&absoluteTime<=sideAirEnd) {
+                int approachSector=relativeAngle<32.0?1:relativeAngle<67.5?2:0;
+                sector=Math.max(sector,approachSector);
+            }
+            if(absoluteTime==approachSideTick)sector=2;
+            if(absoluteTime==approachBackTick)sector=4;
             double angle=Math.toRadians(yaw+returnSign*sector*45.0);
             boolean sprintStep=sprint && (recoveringFromFour || sector<2);
             double magnitude=sprintStep?.02548:.0196;
