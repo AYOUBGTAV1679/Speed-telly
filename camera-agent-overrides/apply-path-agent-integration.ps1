@@ -257,15 +257,15 @@ $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '    
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)
             if kind == "opening":
                 self.camera.opening_aim(self.camera_base_yaw + turn, 0.5)')
-if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)')) {
-    throw 'Python Engine.segment was not connected to the Java camera path and per-placement aim index.'
+if (!$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)') -or !$py.Contains('self.camera.opening_aim(')) {
+    throw 'Python Engine.segment was not connected to the Java camera path, opening face aim and per-placement aim index.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
 
 $readmePath = Join-Path $SourceRoot 'README-AR.txt'
 $readme = [IO.File]::ReadAllText($readmePath) -replace "\r\n", $nl
 $oldPortNote = 'النقل يخص طبقة التحكم الفعلية بالكاميرا وإيقاف مدخل الماوس المتعارض. لم أنقل مخطط المود الكامل مثل TurnPath وBridgeAim وقرارات التصويب المعتمدة على هندسة العالم؛ منحنيات وتوقيتات برنامج Bridge تبقى كما هي.'
-$newPortNote = 'تم ربط TurnPath وFlatLine وSpeedPitch وBridgeAim داخل Java Camera Agent. أضيف SpeedFinishPlanner مستقل عن Minecraft يحسب نوافذ pitch من مسار العين وصندوق اللاعب المتوقعين، ويختار خطة Classic ذات خمسة تلامسات وخطة Recovery (ترتيب capLast وارتفاع الاسترداد) عند طلب نمطها. أضيف OpeningLedgePlanner لحساب تصحيح زاوية الاقتراب من الانحراف الجانبي، ووُصل نمط OPENING بالـ Agent. يلتقط الـ Adapter صندوق اللاعب وسرعته ومدى التفاعل من Minecraft 1.8.9 ويعيد تطبيق pitch بعد فحص rayTrace؛ كما يستخدم حقول AxisAlignedBB المعروفة وحقول SRG. ما لم يثبت بعد هو مطابقة كل معاملات SpeedFinish الأصلية الخاصة بالفرملة والت coast والمدخلات المخصصة، وربط اكتشاف السطح الكامل وقرار القفز في OpeningLedge بمصادمات العالم، وكذلك تجربة حية داخل Lunar. لا نعدّ النسخة مطابقة تمامًا قبل هذه الفحوص.'
+$newPortNote = 'تم ربط TurnPath وFlatLine وSpeedPitch وBridgeAim داخل Java Camera Agent. أضيف SpeedFinishPlanner مستقل عن Minecraft لحساب نوافذ pitch واختيار خطة Classic ذات خمسة تلامسات وخطة Recovery عند تعذّر الخطة الأساسية، مع أخذ ترتيب capLast وارتفاع الاسترداد من الخطة المحسوبة. يلتقط الـ Adapter صندوق اللاعب وحركة العين ومدى التفاعل من Minecraft 1.8.9 ويعيد تطبيق pitch بعد فحص World.rayTraceBlocks، كما يقرأ حقول AxisAlignedBB بأسماء MCP وSRG. في OpeningLedge نُقل تصحيح زاوية الاقتراب، وحساب نقاط التصويب على أشكال التصادم، وفحص إصابة الوجه نفسه والتحقق من ItemBlock.canPlaceBlockOnSide؛ ويرسل البرنامج طلب OPENING_AIM بعد مسار الافتتاح. ما لم يكتمل بعد هو ربط توقع runway/upcoming وقرار setup jump بكل فروعه، وتمرير معاملات SpeedFinish الأصلية كاملة (brake/coast/turningInputs) إلى توقع المسار، وتجربة حية داخل Lunar وMinecraft 1.8.9. لذلك لا نصف النسخة بأنها مطابقة بالكامل قبل اختبار اللعبة.'
 if ($readme.Contains($oldPortNote)) {
     $readme = $readme.Replace($oldPortNote, $newPortNote)
 } elseif (!$readme.Contains('SpeedFinishPlanner مستقل عن Minecraft')) {
