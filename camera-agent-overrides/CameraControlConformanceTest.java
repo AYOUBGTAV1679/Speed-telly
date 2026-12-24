@@ -778,24 +778,24 @@ public final class CameraControlConformanceTest {
     }
     private static void testClassicReboundSearch() {
         if(!SpeedFinishPlanner.ClassicReboundPlanner.needsStraightInput(-.061)
-                || ClassicReboundPlanner.needsStraightInput(-.059))
+                || SpeedFinishPlanner.ClassicReboundPlanner.needsStraightInput(-.059))
             throw new AssertionError("ClassicRebound straight-input threshold drifted.");
         assertNear("center rebound angle lower clamp",
-                (float)ClassicReboundPlanner.centerAngle(-20),-10,.001);
+                (float)SpeedFinishPlanner.ClassicReboundPlanner.centerAngle(-20),-10,.001);
         assertNear("center rebound angle upper clamp",
-                (float)ClassicReboundPlanner.centerAngle(20),10,.001);
-        double a=ClassicReboundPlanner.score(2.1,.12,.18,.01,-24,0,
+                (float)SpeedFinishPlanner.ClassicReboundPlanner.centerAngle(20),10,.001);
+        double a=SpeedFinishPlanner.ClassicReboundPlanner.score(2.1,.12,.18,.01,-24,0,
                 true,false,false,false,.10,0,Double.NaN,false);
-        double b=ClassicReboundPlanner.score(2.1,.12,.18,.01,-24,0,
+        double b=SpeedFinishPlanner.ClassicReboundPlanner.score(2.1,.12,.18,.01,-24,0,
                 true,false,false,false,.10,0,Double.NaN,false);
         if(!Double.isFinite(a)||Math.abs(a-b)>1e-12)
             throw new AssertionError("ClassicRebound score must be finite and deterministic.");
-        ClassicReboundPlanner.Launch launch=ClassicReboundPlanner.choose(
+        SpeedFinishPlanner.ClassicReboundPlanner.Launch launch=SpeedFinishPlanner.ClassicReboundPlanner.choose(
                 2.1,.12,.18,.01,-18,0,.10,0,-22,Double.NaN,false);
         if(launch==null||!Double.isFinite(launch.yaw)||!Double.isFinite(launch.cost)
                 ||launch.yaw>-18.001||launch.yaw< -24.01)
             throw new AssertionError("ClassicRebound search returned an invalid launch candidate.");
-        ClassicReboundPlanner.Launch centered=ClassicReboundPlanner.choose(
+        SpeedFinishPlanner.ClassicReboundPlanner.Launch centered=SpeedFinishPlanner.ClassicReboundPlanner.choose(
                 2.1,.12,.18,.01,-18,0,0,0,-22,Double.NaN,true);
         if(centered==null||!Double.isFinite(centered.cost))
             throw new AssertionError("Centered ClassicRebound search failed.");
