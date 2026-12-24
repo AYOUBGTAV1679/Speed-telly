@@ -50,27 +50,50 @@ $commands = @'
                     || !finite(middlePitch) || !finite(endPitch) || !finite((float)mix)
                     || !finite((float)rhythm) || !finite((float)timeBias) || !finite((float)pitchBow)
                     || !finite((float)flatBend) || !finite((float)pitchBias)) return "ERR invalid-segment";
-            cameraPath = new CameraPathPlan(total, backStart, backEnd, forwardStart, forwardEnd,
-                    baseYaw, turn, startPitch, middlePitch, endPitch, mix, centered, rhythm,
-                    timeBias, pitchBow, flatMode, flatBend, speedPitchMode, pitchBias);
             final Object aimMinecraft = requireMinecraft();
-            // Clear any previous segment immediately. Mark capture as attempted until
-            // the Minecraft-thread snapshot runs, so a failed lookup cannot learn a
-            // false face after the first camera frame has already moved the player.
-            BridgeAimRuntimeAdapter.begin(aimMinecraft, null, openingMode ? "OPENING" : flatMode ? "FLAT" : "SPEED", baseYaw + turn);
+            final float initialLaneYaw = baseYaw + turn;
+            final AtomicReference<float[]> openerAim = new AtomicReference<float[]>();
+            // Clear the prior face now; capture the upcoming runway on Minecraft's
+            // main thread before the first camera frame changes the player heading.
+            BridgeAimRuntimeAdapter.begin(aimMinecraft, null,
+                    openingMode ? "OPENING" : flatMode ? "FLAT" : "SPEED", initialLaneYaw);
             final CountDownLatch aimCaptured = new CountDownLatch(1);
             schedule(aimMinecraft, new Runnable() {
                 @Override public void run() {
                     try {
-                        BridgeAimRuntimeAdapter.begin(aimMinecraft, getPlayer(aimMinecraft), openingMode ? "OPENING" : flatMode ? "FLAT" : "SPEED", baseYaw + turn);
+                        Object player = getPlayer(aimMinecraft);
+                        BridgeAimRuntimeAdapter.begin(aimMinecraft, player,
+                                openingMode ? "OPENING" : flatMode ? "FLAT" : "SPEED", initialLaneYaw);
+                        if (openingMode && player != null) {
+                            float approachYaw = BridgeAimRuntimeAdapter.adjustOpeningYaw(player, initialLaneYaw);
+                            int ticksAhead = (int)Math.max(0, Math.min(40, Math.round(total / 400.0)));
+                            openerAim.set(BridgeAimRuntimeAdapter.openingAim(
+                                    aimMinecraft, player, approachYaw, .5, 1.5, ticksAhead, false));
+                        }
                     } catch (Throwable aimError) {
-                        lastError = "BridgeAim launch-face capture: " + safe(aimError.getMessage());
+                        lastError = "BridgeAim/OpeningLedge capture: " + safe(aimError.getMessage());
                     } finally {
                         aimCaptured.countDown();
                     }
                 }
             });
             if (!aimCaptured.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
+            if (openingMode) {
+                float[] target = openerAim.get();
+                if (target == null) {
+                    BridgeAimRuntimeAdapter.reset();
+                    return "ERR opening-face-unreachable";
+                }
+                float correctedTurn = target[0] - baseYaw;
+                correctedTurn %= 360.0f;
+                if (correctedTurn >= 180.0f) correctedTurn -= 360.0f;
+                if (correctedTurn < -180.0f) correctedTurn += 360.0f;
+                turn = correctedTurn;
+                endPitch = target[1];
+            }
+            cameraPath = new CameraPathPlan(total, backStart, backEnd, forwardStart, forwardEnd,
+                    baseYaw, turn, startPitch, middlePitch, endPitch, mix, centered, rhythm,
+                    timeBias, pitchBow, flatMode, flatBend, speedPitchMode, pitchBias);
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
             return "SEGMENT_READY";
@@ -309,10 +332,8 @@ $py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '        
             camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)')
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind == "opening" else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
-            self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)
-            if kind == "opening":
-                self.camera.opening_aim(self.camera_base_yaw + turn, 0.5, 1.5)')
-if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)') -or !$py.Contains('self.camera.opening_aim(')) {
+            self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)')
+if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('opening_mode=(kind == "opening")')) {
     throw 'Python camera client/Engine is missing an OpeningLedge query method or full Java camera path connection.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
