@@ -85,9 +85,11 @@ $commands = @'
                 }
             });
             if (!aimCaptured.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
+            double openingCornerRadius = 0.0;
+            double openingEntryRate = 0.0;
             if (openingMode) {
                 float[] target = openerAim.get();
-                if (target == null) {
+                if (target == null || target.length < 4) {
                     BridgeAimRuntimeAdapter.reset();
                     return "ERR opening-face-unreachable";
                 }
@@ -97,12 +99,13 @@ $commands = @'
                 if (correctedTurn < -180.0f) correctedTurn += 360.0f;
                 turn = correctedTurn;
                 middlePitch = target[1];
+                openingCornerRadius = target[2];
+                openingEntryRate = target[3];
             }
             cameraPath = new CameraPathPlan(total, backStart, backEnd, forwardStart, forwardEnd,
                     baseYaw, turn, startPitch, middlePitch, endPitch, mix, centered, rhythm,
                     timeBias, pitchBow, flatMode, flatBend, speedPitchMode, pitchBias,
-                    openingMode, flatSweepPeak, targetOpeningCornerRadius(openerAim.get()),
-                    targetOpeningEntryRate(openerAim.get()));
+                    openingMode, flatSweepPeak, openingCornerRadius, openingEntryRate);
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
             return "SEGMENT_READY";
