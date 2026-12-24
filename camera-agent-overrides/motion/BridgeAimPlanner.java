@@ -63,7 +63,7 @@ public final class BridgeAimPlanner {
             }
         }
         if (pattern == Pattern.RECOVERY) {
-            int rise=Math.max(1,recoveryRise);
+            int rise=Math.max(0,recoveryRise);
             if(index<rise) return new Face(x+sx*index,y,z+sz*index,sx,0,sz);
             if(index==rise) return new Face(x+sx*rise,y,z+sz*rise,0,1,0);
             return new Face(x+sx*(index-1),y+1,z+sz*(index-1),sx,0,sz);
