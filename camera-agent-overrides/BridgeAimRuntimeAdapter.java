@@ -72,6 +72,15 @@ public final class BridgeAimRuntimeAdapter {
                                                   final float yaw, final float currentPitch,
                                                   String patternName, int index, int leadTicks,
                                                   float movementYaw, int recoveryRise, boolean capLast) {
+        return adjustPitch(minecraft, player, yaw, currentPitch, patternName, index, leadTicks,
+                movementYaw, recoveryRise, capLast, 0.0);
+    }
+
+    public static synchronized float adjustPitch(final Object minecraft, final Object player,
+                                                  final float yaw, final float currentPitch,
+                                                  String patternName, int index, int leadTicks,
+                                                  float movementYaw, int recoveryRise, boolean capLast,
+                                                  double frameTick) {
         if (patternName != null && "OPENING".equalsIgnoreCase(patternName)) return currentPitch;
         if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)
                 || !finite(movementYaw)) return currentPitch;
@@ -121,11 +130,11 @@ public final class BridgeAimRuntimeAdapter {
                 }
                 if (pattern == BridgeAimPlanner.Pattern.SPEED && cachedClassicPlan != null) {
                     selectedCapLast = cachedClassicPlan.capLast;
-                    preferredPitch = cachedClassicPlan.pitchForPlacement(Math.max(0, Math.min(4, index)));
+                    preferredPitch = cachedClassicPlan.pitchAt(Math.max(0.0, frameTick) + Math.max(0, leadTicks));
                 } else if (pattern == BridgeAimPlanner.Pattern.RECOVERY && cachedRecoveryPlan != null) {
                     selectedRise = cachedRecoveryPlan.rise;
                     selectedCapLast = cachedRecoveryPlan.capLast;
-                    preferredPitch = cachedRecoveryPlan.pitchForPlacement(Math.max(0, Math.min(3, index)));
+                    preferredPitch = cachedRecoveryPlan.pitchAt(Math.max(0.0, frameTick) + Math.max(0, leadTicks));
                 }
             }
             final int faceIndex = pattern == BridgeAimPlanner.Pattern.SPEED
