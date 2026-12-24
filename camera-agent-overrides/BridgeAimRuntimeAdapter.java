@@ -356,7 +356,7 @@ public final class BridgeAimRuntimeAdapter {
                     Object from = makeVector(p[0], start);
                     Object to = makeVector(p[1], end);
                     m.setAccessible(true);
-                    Object hit = m.invoke(world, from, to, false, false, true);
+                    Object hit = m.invoke(world, from, to, false, false, false);
                     if (faceFromHit(hit) != null) return hit;
                 } catch (Throwable ignored) { }
             }
