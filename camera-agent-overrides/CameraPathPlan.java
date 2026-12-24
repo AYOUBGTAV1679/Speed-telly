@@ -1,5 +1,6 @@
 package dev.ayoub.replay;
 
+import dev.ayoub.replay.motion.BridgeAimPlanner;
 import dev.ayoub.replay.motion.FlatLine;
 import dev.ayoub.replay.motion.SpeedPitch;
 import dev.ayoub.replay.motion.TurnPath;
@@ -16,6 +17,8 @@ public final class CameraPathPlan {
     private final double openingCornerRadius, openingEntryRate;
     private final long backStart, backEnd, forwardStart, forwardEnd, totalSamples;
     private final float baseYaw, turn, startPitch, middlePitch, endPitch;
+    private final double placementMix, placementRhythm, placementTimeBias;
+    private final boolean centeredPlacement;
 
     public CameraPathPlan(long totalSamples,long backStart,long backEnd,long forwardStart,long forwardEnd,
             float baseYaw,float turn,float startPitch,float middlePitch,float endPitch,
@@ -37,6 +40,10 @@ public final class CameraPathPlan {
         this.forwardStart=clamp(forwardStart,this.backEnd,this.totalSamples-1);
         this.forwardEnd=clamp(forwardEnd,this.forwardStart+1,this.totalSamples);
         this.baseYaw=baseYaw;this.turn=turn;
+        this.placementMix=Math.max(0.0,Math.min(2.0,mix));
+        this.centeredPlacement=centered;
+        this.placementRhythm=Math.max(-.10,Math.min(.10,rhythm));
+        this.placementTimeBias=timeBias;
         this.startPitch=clampPitch(startPitch);this.middlePitch=clampPitch(middlePitch);this.endPitch=clampPitch(endPitch);
         this.useFlatLine=flatLineMode;this.useSpeedPitch=speedPitchMode;
         this.openingMode=openingMode;
@@ -45,7 +52,7 @@ public final class CameraPathPlan {
         int backDuration=(int)Math.max(1L,this.backEnd-this.backStart);
         back.begin(this.backStart,backDuration,baseYaw,this.startPitch,baseYaw+turn,this.middlePitch,0.0,.65,pitchBow);
         if(flatLineMode) back.useSweepSpeed(openingMode ? flatSweepPeak + .23 : flatSweepPeak);
-        else back.usePlacementStroke(mix,centered);
+        else back.usePlacementStroke(this.placementMix,this.centeredPlacement);
         back.setRhythm(rhythm);back.setTimeBias(timeBias);
         int forwardDuration=(int)Math.max(1L,this.forwardEnd-this.forwardStart);
         if(flatLineMode){
@@ -64,7 +71,7 @@ public final class CameraPathPlan {
                     ? incomingYawRate-(back.yawAt(this.backEnd-1)-back.yawAt(this.backEnd-2)) : 0.0;
             forward.begin(this.forwardStart,forwardDuration,baseYaw+turn,this.middlePitch,
                     baseYaw,this.endPitch,incomingYawRate,.65,pitchBow);
-            forward.useReferenceStroke(false,mix,true);
+            forward.useReferenceStroke(false,this.placementMix,true);
             if(incomingYawRate!=0)forward.continueReferenceStroke(incomingYawRate,incomingYawAcceleration);
         }
         forward.setRhythm(-rhythm);
@@ -93,6 +100,57 @@ public final class CameraPathPlan {
         }
         return new float[]{baseYaw,endPitch};
     }
+    /**
+     * Per-physics-tick movement-input prediction from SprintBridge.predictEntryInputs().
+     * Uses the exact 400-sample tick clock and the active placement TurnPath,
+     * then applies the original 45-degree direction sectors and sprint cutoff.
+     *
+     * The bridge app does not expose approachSideTick/approachBackTick,
+     * approachSideSector(), postFlatLeadIn() or tightRebound handoff state;
+     * those game-controller-specific adjustments are intentionally not guessed.
+     */
+    public BridgeAimPlanner.Vec3[] predictEntryInputs(long frameSample,int waitTicks,
+            float liveYaw,int returnSign,boolean recoveringFromFour,boolean sprinting) {
+        final int entryTicks=3;
+        final int wait=Math.max(0,Math.min(8,waitTicks));
+        final long start=(long)wait*TurnPath.SAMPLES_PER_TICK;
+        final float initialYaw=wait>0?poseAt(frameSample+start)[0]:liveYaw;
+        final float targetYaw=baseYaw+turn;
+        final float endYaw=directedYaw(initialYaw,targetYaw,-returnSign);
+        TurnPath path=new TurnPath();
+        path.begin(start,entryTicks*TurnPath.SAMPLES_PER_TICK,initialYaw,0,endYaw,0);
+        path.usePlacementStroke(placementMix,centeredPlacement && !openingMode);
+        path.setRhythm(placementRhythm);
+        path.setTimeBias(placementTimeBias);
+        BridgeAimPlanner.Vec3[] inputs=new BridgeAimPlanner.Vec3[entryTicks+wait];
+        boolean sprint=sprinting;
+        for(int i=0;i<inputs.length;i++) {
+            long time=(long)(i+1)*TurnPath.SAMPLES_PER_TICK;
+            float yaw=time<=start && wait>0?poseAt(frameSample+time)[0]:path.yawAt(time);
+            int sector=(int)Math.round(Math.abs(wrapYaw(yaw-baseYaw))/45.0);
+            sector=Math.max(0,sector);
+            double angle=Math.toRadians(yaw+returnSign*sector*45.0);
+            boolean sprintStep=sprint && (recoveringFromFour || sector<2);
+            double magnitude=sprintStep?.02548:.0196;
+            inputs[i]=new BridgeAimPlanner.Vec3(-Math.sin(angle)*magnitude,0,Math.cos(angle)*magnitude);
+            if(sector>=2)sprint=false;
+        }
+        return inputs;
+    }
+
+    private static float directedYaw(float current,float target,int direction) {
+        float end=current+wrapYaw(target-current);
+        if(direction*(end-current)<-90.0f)end+=direction*360.0f;
+        return end;
+    }
+
+    private static float wrapYaw(float value) {
+        value%=360.0f;
+        if(value>=180.0f)value-=360.0f;
+        if(value< -180.0f)value+=360.0f;
+        return value;
+    }
+
     private static long clamp(long v,long lo,long hi){if(hi<lo)return lo;return Math.max(lo,Math.min(hi,v));}
     private static float clampPitch(float p){if(Float.isNaN(p)||Float.isInfinite(p))return 0;return Math.max(-90,Math.min(90,p));}
 }
