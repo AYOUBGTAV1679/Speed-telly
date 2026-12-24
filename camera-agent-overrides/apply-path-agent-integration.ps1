@@ -312,9 +312,9 @@ $newMotion = @'
                                   self.camera_base_yaw, turn, p_start, pp, p_end,
                                   mix=mix, centered=(kind == "flat"),
                                   rhythm=rng.uniform(-.025, .025), time_bias=0.0,
-                                  pitch_bow=0.0, flat_mode=(kind == "flat"),
+                                  pitch_bow=0.0, flat_mode=(kind in ("flat", "opening")),
                                   flat_bend=rng.uniform(2.0, 5.0),
-                                  speed_pitch_mode=(kind != "flat"), pitch_bias=0.0,
+                                  speed_pitch_mode=(kind not in ("flat", "opening")), pitch_bias=0.0,
                                   opening_mode=(kind == "opening"))
         jump_off = t0 + rng.uniform(.055, .085)
         if jump: self.press("jump", True)
