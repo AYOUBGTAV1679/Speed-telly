@@ -266,6 +266,23 @@ $commands = @'
             if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
             return result.get();
         }
+        if (p.length == 12 && "REBOUND_PLAN".equalsIgnoreCase(p[0])) {
+            double along=Double.parseDouble(p[1]), side=Double.parseDouble(p[2]);
+            double alongSpeed=Double.parseDouble(p[3]), sideSpeed=Double.parseDouble(p[4]);
+            double maxYaw=Double.parseDouble(p[5]), tail=Double.parseDouble(p[6]);
+            double sideTarget=Double.parseDouble(p[7]), lead=Double.parseDouble(p[8]);
+            double preferredYaw=Double.parseDouble(p[9]), inset=Double.parseDouble(p[10]);
+            boolean centered="1".equals(p[11]);
+            if(!finite((float)along)||!finite((float)side)||!finite((float)alongSpeed)
+                    ||!finite((float)sideSpeed)||!finite((float)maxYaw)||!finite((float)tail)
+                    ||!finite((float)sideTarget)||!finite((float)lead)||!finite((float)preferredYaw)
+                    ||(!Double.isNaN(inset)&&!finite((float)inset))) return "ERR invalid-rebound";
+            dev.ayoub.replay.motion.ClassicReboundPlanner.Launch plan =
+                    dev.ayoub.replay.motion.ClassicReboundPlanner.choose(along,side,alongSpeed,sideSpeed,
+                            maxYaw,tail,sideTarget,lead,preferredYaw,inset,centered);
+            return "REBOUND "+plan.yaw+" "+(plan.diagonal?1:0)+" "+(plan.firstAirDiagonal?1:0)
+                    +" "+(plan.thirdAirBack?1:0)+" "+(plan.secondAirSide?1:0)+" "+plan.cost;
+        }
         if (p.length == 1 && "OPENING_PROFILE".equalsIgnoreCase(p[0])) {
             final Object mc = requireMinecraft();
             final AtomicReference<long[]> result = new AtomicReference<long[]>(new long[]{0L,0L,0L});
@@ -375,6 +392,19 @@ $newMethods = @'
                 self.last_motion_plan = tuple(int(value) for value in parts[plan_at + 1:plan_at + 10])
             return yaw, pitch
         raise RuntimeError("Camera Agent frame: " + response)
+
+    def rebound_plan(self, along, side, along_speed, side_speed, max_yaw,
+                     tail=0.0, side_target=0.0, lead=0.0, preferred_yaw=-24.0,
+                     inset=float("nan"), centered=False):
+        values = (along, side, along_speed, side_speed, max_yaw, tail,
+                  side_target, lead, preferred_yaw, inset)
+        encoded = " ".join("NaN" if value != value else "%.7f" % float(value) for value in values)
+        response = self.command("REBOUND_PLAN " + encoded + " " + ("1" if centered else "0"))
+        parts = response.split()
+        if len(parts) == 7 and parts[0] == "REBOUND":
+            return (float(parts[1]), bool(int(parts[2])), bool(int(parts[3])),
+                    bool(int(parts[4])), bool(int(parts[5])), float(parts[6]))
+        raise RuntimeError("Camera Agent rebound planner: " + response)
 
     def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):
         command = "OPENING_AIM %.6f %.6f %.6f" % (float(back_yaw), float(preferred_height), float(opening_lift))
@@ -575,7 +605,7 @@ $py = $py.Replace('            if "jump" and now >= jump_off: self.press("jump",
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind in ("opening", "opener4", "opener5") else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
             entry_ticks = 3 if kind == "speed4" else 4
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
-if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))') -or !$py.Contains('opening_mode=is_opening') -or !$py.Contains('self.camera.opening_should_jump(approach_yaw, 0.465)') -or !$py.Contains('self.camera.opening_setup_profile()') -or !$py.Contains('self.camera.opening_setup_input()') -or !$py.Contains('opening_planned_setup') -or !$py.Contains('self.camera.opening_descending_input(0.465)') -or !$py.Contains('self.travel_keys_with_plan(')) {
+if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))') -or !$py.Contains('opening_mode=is_opening') -or !$py.Contains('self.camera.opening_should_jump(approach_yaw, 0.465)') -or !$py.Contains('self.camera.opening_setup_profile()') -or !$py.Contains('self.camera.opening_setup_input()') -or !$py.Contains('opening_planned_setup') -or !$py.Contains('self.camera.opening_descending_input(0.465)') -or !$py.Contains('def rebound_plan(') -or !$py.Contains('self.travel_keys_with_plan(')) {
     throw 'Python camera client/Engine is missing an OpeningLedge query method or full Java camera path connection.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
@@ -608,7 +638,7 @@ if (!$py.Contains('    def travel_keys_with_plan(self, yaw_deg, sample):')) {
     if (!$py.Contains($pickMarker)) { throw 'Engine key helper insertion point missing.' }
     $py = $py.Replace($pickMarker, $engineHelper + $pickMarker)
 }
-$readmePath = Join-Path $SourceRoot 'README-AR.txt'
+تم نقل أيضًا مخطط ClassicRebound إلى Java Agent كبحث مستقل عن yaw وW/diagonal ومدخلات الهواء الثلاثة، وأصبح متاحًا عبر REBOUND_PLAN وCameraBridge.rebound_plan. لم يُربط تلقائيًا بتسلسل Engine لأن نسخة محرك الدورة الأصلية لا تعرض بعد نقطة rebound-state موثوقة في واجهة Bridge؛ لا يتم تخمين لحظة تفعيله.`n$readmePath = Join-Path $SourceRoot 'README-AR.txt'
 $readme = [IO.File]::ReadAllText($readmePath) -replace "\r\n", $nl
 $oldPortNote = 'النقل يخص طبقة التحكم الفعلية بالكاميرا وإيقاف مدخل الماوس المتعارض. لم أنقل مخطط المود الكامل مثل TurnPath وBridgeAim وقرارات التصويب المعتمدة على هندسة العالم؛ منحنيات وتوقيتات برنامج Bridge تبقى كما هي.'
 $newPortNote = 'تم نقل مسار TurnPath وFlatLine وSpeedPitch وBridgeAim إلى Java Agent داخل اللعبة. صار SpeedFinish يبحث تلقائيًا عن بدائل coast/brake ويختار خطة Classic، ثم يعيد توقيت التوقف والفرملة والاتجاه إلى محرك WASD؛ كما يستخدم توقع حركة مستقلًا لنوافذ Recovery 5/4/3. في OpeningLedge صار opener4/opener5 معروفين فعلًا، ويُفحص توقيت القفز ببيانات التصادم الحية، ثم يُطبّق setupAirInput وdescendingInput. أُضيف أيضًا landingSight: إسقاط حركة اللاعب عبر تصادمات 1.8.9 وحساب زاوية الأرض المتوقعة، ثم تشغيل easing الأصلي من SpeedPitch عند أول إطار طيران. كما نُقلت canApproach بمعاينة مواضع العين الثلاثة الأصلية والتحقق من الـraycast وإمكانية وضع البلوك. وتم الآن توصيل runwayContinues وatTakeoff بدورة Handoff الحية بعد الهبوط: ينتظر التطبيق حتى ينتهي دعم القدم الخلفية، ثم يحل وجه الإقلاع الفعلي، بما في ذلك عبور حافة الصف الجانبي، ويفحص قابلية وضع البلوك قبل اعتماد الوجه الجديد. نُقلت أيضًا بوابة shortSlabSetup: اكتشاف bottom-slab lip، حدّ runway الأقل من بلوك، ومسافة الرجوع المحمية، مع تكرار setupAirInput حتى الهبوط؛ أما plannedSetup فيستخدم descendingInput فقط عند انطباق شرطه. ما زالت بعض حالات SprintBridge الداخلية غير متاحة من واجهة Windows، ومنها preview.brakeDuration وapproachSideTick/approachBackTick وtightRebound handoff وclassicAfterFlat/recoveringAfterFlat، لذلك لا تزال بعض معاملات البحث افتراضية. لم يتم اختبار الحركة داخل Lunar/Minecraft 1.8.9 بعد.'
