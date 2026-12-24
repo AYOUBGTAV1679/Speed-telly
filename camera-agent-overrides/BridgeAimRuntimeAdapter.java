@@ -138,7 +138,8 @@ public final class BridgeAimRuntimeAdapter {
                                                   float movementYaw, int recoveryRise, boolean capLast,
                                                   double frameTick, boolean recoveringFromFour,
                                                   boolean fiveRecovery, double lastLandingEdge,
-                                                  int entryTicks, boolean fourthBlock) {
+                                                  int entryTicks, boolean fourthBlock,
+                                                  float sightFraction, float preferredDip) {
         if (patternName != null && "OPENING".equalsIgnoreCase(patternName)) return currentPitch;
         if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)
                 || !finite(movementYaw)) return currentPitch;
@@ -184,7 +185,8 @@ public final class BridgeAimRuntimeAdapter {
                 // permanently disable SpeedFinish for the remainder of the bridge.
                 if (cachedTrajectory == null) {
                     SpeedFinishPlanner.Trajectory captured =
-                            captureTrajectory(player, movementYaw, currentPitch, reach, launchFace);
+                            captureTrajectory(player, movementYaw, currentPitch, reach, launchFace,
+                                    sightFraction, preferredDip);
                     if (captured != null) {
                         cachedTrajectory = captured;
                         cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory,
@@ -939,7 +941,8 @@ public final class BridgeAimRuntimeAdapter {
 
     private static SpeedFinishPlanner.Trajectory captureTrajectory(Object player, float movementYaw,
                                                                      float incomingPitch, double reach,
-                                                                     BridgeAimPlanner.Face ledge) {
+                                                                     BridgeAimPlanner.Face ledge,
+                                                                     float sightFraction, float preferredDip) {
         if (player == null || ledge == null || !horizontal(ledge)) return null;
         try {
             Object rawBox = invokeNoArgs(player, new String[]{"getEntityBoundingBox", "func_174813_aQ"});
@@ -994,7 +997,7 @@ public final class BridgeAimRuntimeAdapter {
                 v = new BridgeAimPlanner.Vec3(step.x * drag, (step.y - .08) * .98, step.z * drag);
             }
             return new SpeedFinishPlanner.Trajectory(ledge, eyes, bodies, heading,
-                    touchdown, reach, .5f, 4.0f, incomingPitch);
+                    touchdown, reach, sightFraction, preferredDip, incomingPitch);
         } catch (Throwable ignored) {
             return null;
         }
