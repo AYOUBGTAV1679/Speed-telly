@@ -137,6 +137,13 @@ public final class CameraControlConformanceTest {
         float p0=noCorner.poseAt(3600)[1],p1=withCorner.poseAt(3600)[1];
         if (!(p1 < p0))
             throw new AssertionError("CameraPathPlan must apply the OpeningLedge corner curve on the back-turn apex.");
+
+        TurnPath expectedSweep = new TurnPath();
+        expectedSweep.begin(0,4000,0,20,90,25,0,.65,0);
+        expectedSweep.useSweepSpeed(.88);
+        float[] apex = withCorner.poseAt(2000);
+        assertNear("Opening flat turn uses source sweep yaw",apex[0],expectedSweep.yawAt(2000),.001);
+        assertNear("Opening flat turn uses source sweep pitch",apex[1],expectedSweep.pitchAt(2000),.001);
     }
 
     private static void testBridgeAimCandidateRay() {
