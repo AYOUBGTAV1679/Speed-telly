@@ -393,21 +393,21 @@ def main(source_root: str) -> None:
     if readme_path.exists():
         readme = readme_path.read_text(encoding="utf-8")
         old_requirements = (
-            "- Java JDK يحتوي Attach API: Java 9+ مع jdk.attach، أو JDK 8 مع tools.jar.\\n"
-            "  JRE 8 وحده قد لا يحتوي الأدوات اللازمة للربط.\\n"
+            "- Java JDK يحتوي Attach API: Java 9+ مع jdk.attach، أو JDK 8 مع tools.jar.\n"
+            "  JRE 8 وحده قد لا يحتوي الأدوات اللازمة للربط.\n"
             "- شغّل التطبيق واللعبة بنفس مستخدم Windows ونفس مستوى الصلاحيات."
         )
         new_requirements = (
-            "- لا يحتاج Forge أو مود أو Loader، ولا يضع أي ملفات داخل مجلد mods.\\n"
-            "- لا يشترط تثبيت Java منفصل: يحاول استخدام Java المرفق مع Lunar أولاً، ثم JAVA_HOME أو PATH.\\n"
-            "  يجب أن يحتوي runtime على Attach API؛ وإذا كان Attach معطلاً أو كانت صلاحيات العملية مختلفة فسيعرض التطبيق السبب.\\n"
+            "- لا يحتاج Forge أو مود أو Loader، ولا يضع أي ملفات داخل مجلد mods.\n"
+            "- لا يشترط تثبيت Java منفصل: يحاول استخدام Java المرفق مع Lunar أولاً، ثم JAVA_HOME أو PATH.\n"
+            "  يجب أن يحتوي runtime على Attach API؛ وإذا كان Attach معطلاً أو كانت صلاحيات العملية مختلفة فسيعرض التطبيق السبب.\n"
             "- شغّل التطبيق واللعبة بنفس مستخدم Windows ونفس مستوى الصلاحيات."
         )
         if old_requirements in readme:
             readme = readme.replace(old_requirements, new_requirements, 1)
         if "لا يحتاج Forge أو مود أو Loader" not in readme:
             raise RuntimeError("Could not update README requirements for the standalone build.")
-        readme_path.write_text(readme, encoding="utf-8", newline="\\n")
+        readme_path.write_text(readme, encoding="utf-8", newline="\n")
 
     # Post-patch assertions: this is the packaged source, not the stale repo-root app.
     checks = {
