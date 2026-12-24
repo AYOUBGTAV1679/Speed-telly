@@ -804,6 +804,33 @@ public final class BridgeAimRuntimeAdapter {
         } catch (Throwable ignored) { return 0; }
     }
 
+    /**
+     * Return 2 while the opener is still ascending; once descending, select
+     * the source OpeningLedge first air-input for the target flat landing.
+     */
+    public static synchronized int openingDescendingInput(Object player,double flatTarget) {
+        if(player==null||launchFace==null||!horizontal(launchFace))return 2;
+        try {
+            double feetY=component(player,new String[]{"posY","field_70163_u"});
+            double motionY=component(player,new String[]{"motionY","field_70181_x"});
+            if(motionY>=0)return 2;
+            BridgeAimPlanner.Vec3 velocity=entityVelocity(player);
+            double height=feetY,rise=motionY;int ticks=0;
+            do {height+=rise;rise=(rise-.08)*.98;ticks++;}
+            while(ticks<40&&height>launchFace.y+1.0);
+            if(ticks<2)return 1;
+            double x=component(player,new String[]{"posX","field_70165_t"});
+            double z=component(player,new String[]{"posZ","field_70161_v"});
+            double width=component(player,new String[]{"width","field_70130_N"});
+            BridgeAimPlanner.Vec3 along=new BridgeAimPlanner.Vec3(launchFace.sx,0,launchFace.sz);
+            double edge=new BridgeAimPlanner.Vec3(x-(launchFace.x+.5),0,z-(launchFace.z+.5))
+                    .dot(along)-.5;
+            boolean sprinting=Boolean.TRUE.equals(invokeNoArgs(player,new String[]{"isSprinting","func_70051_ag"}));
+            return OpeningLedgePlanner.descendingInput(ticks,edge,velocity.dot(along),
+                    flatTarget,width*.5-.005,sprinting);
+        } catch(Throwable ignored) { return 2; }
+    }
+
     /** Full world-backed OpeningLedge.shouldJumpNow() query. */
     public static synchronized boolean openingShouldJumpNow(Object minecraft,Object player,
                                                               float approachYaw,double flatTarget) {
