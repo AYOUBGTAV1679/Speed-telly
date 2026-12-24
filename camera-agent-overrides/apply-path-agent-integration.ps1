@@ -72,10 +72,14 @@ $commands = @'
                                 openingMode ? "OPENING" : flatMode ? "FLAT" : "SPEED", initialLaneYaw);
                         if (openingMode && player != null) {
                             float approachYaw = BridgeAimRuntimeAdapter.adjustOpeningYaw(player, initialLaneYaw);
-                            int ticksAhead = (int)Math.max(0, Math.min(40, Math.round(backEnd / 400.0)));
-                            openerAim.set(BridgeAimRuntimeAdapter.openingAim(
-                                    aimMinecraft, player, approachYaw, openerFaceHeight, openingLift,
-                                    ticksAhead, openerCornerHeight, false));
+                            if (BridgeAimRuntimeAdapter.openingCanApproach(aimMinecraft, player, approachYaw)) {
+                                int ticksAhead = (int)Math.max(0, Math.min(40, Math.round(backEnd / 400.0)));
+                                openerAim.set(BridgeAimRuntimeAdapter.openingAim(
+                                        aimMinecraft, player, approachYaw, openerFaceHeight, openingLift,
+                                        ticksAhead, openerCornerHeight, false));
+                            } else {
+                                lastError = "OpeningLedge: no placeable face from the runway";
+                            }
                         }
                     } catch (Throwable aimError) {
                         lastError = "BridgeAim/OpeningLedge capture: " + safe(aimError.getMessage());
