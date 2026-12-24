@@ -24,6 +24,7 @@ public final class BridgeAimRuntimeAdapter {
     private static SpeedFinishPlanner.ClassicPlan cachedClassicPlan;
     private static SpeedFinishPlanner.RecoveryPlan cachedRecoveryPlan;
     private static int cachedPlanIndex = -1;
+    private static double cachedPlanFrameTick;
 
     private BridgeAimRuntimeAdapter() { }
 
@@ -36,6 +37,7 @@ public final class BridgeAimRuntimeAdapter {
         cachedClassicPlan = null;
         cachedRecoveryPlan = null;
         cachedPlanIndex = -1;
+        cachedPlanFrameTick = 0.0;
     }
 
     /**
@@ -126,14 +128,15 @@ public final class BridgeAimRuntimeAdapter {
                 if (cachedTrajectory == null || cachedPlanIndex < 0) {
                     cachedTrajectory = captureTrajectory(player, movementYaw, currentPitch, reach, launchFace);
                     if (cachedTrajectory != null) {
-                        cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory, 0, false);
-                        cachedRecoveryPlan = SpeedFinishPlanner.recovery(cachedTrajectory, 1, false, false);
+                        cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory, 4, false);
+                        cachedRecoveryPlan = SpeedFinishPlanner.planRecovery(cachedTrajectory, false, false, Double.NaN);
+                        cachedPlanFrameTick = frameTick;
                     }
                     cachedPlanIndex = index;
                 }
                 if (pattern == BridgeAimPlanner.Pattern.SPEED && cachedClassicPlan != null) {
                     selectedCapLast = cachedClassicPlan.capLast;
-                    preferredPitch = cachedClassicPlan.pitchAt(Math.max(0.0, frameTick) + Math.max(0, leadTicks));
+                    preferredPitch = cachedClassicPlan.pitchAt(Math.max(0.0, frameTick - cachedPlanFrameTick) + Math.max(0, leadTicks));
                 } else if ((pattern == BridgeAimPlanner.Pattern.RECOVERY
                         || pattern == BridgeAimPlanner.Pattern.SPEED && cachedClassicPlan == null)
                         && cachedRecoveryPlan != null) {
@@ -142,7 +145,7 @@ public final class BridgeAimRuntimeAdapter {
                     targetPattern = BridgeAimPlanner.Pattern.RECOVERY;
                     selectedRise = cachedRecoveryPlan.rise;
                     selectedCapLast = cachedRecoveryPlan.capLast;
-                    preferredPitch = cachedRecoveryPlan.pitchAt(Math.max(0.0, frameTick) + Math.max(0, leadTicks));
+                    preferredPitch = cachedRecoveryPlan.pitchAt(Math.max(0.0, frameTick - cachedPlanFrameTick) + Math.max(0, leadTicks));
                 }
             }
             final int faceIndex = targetPattern == BridgeAimPlanner.Pattern.SPEED
