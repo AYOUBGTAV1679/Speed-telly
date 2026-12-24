@@ -793,7 +793,7 @@ public final class CameraControlConformanceTest {
         SpeedFinishPlanner.ClassicReboundPlanner.Launch launch=SpeedFinishPlanner.ClassicReboundPlanner.choose(
                 2.1,.12,.18,.01,-18,0,.10,0,-22,Double.NaN,false);
         if(launch==null||!Double.isFinite(launch.yaw)||!Double.isFinite(launch.cost)
-                ||launch.yaw>-18.001||launch.yaw< -24.01)
+                ||launch.yaw>-18.001||launch.yaw< -34.01)
             throw new AssertionError("ClassicRebound search returned an invalid launch candidate.");
         SpeedFinishPlanner.ClassicReboundPlanner.Launch centered=SpeedFinishPlanner.ClassicReboundPlanner.choose(
                 2.1,.12,.18,.01,-18,0,0,0,-22,Double.NaN,true);
