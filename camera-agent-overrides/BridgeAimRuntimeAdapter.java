@@ -494,6 +494,7 @@ public final class BridgeAimRuntimeAdapter {
      * integer-only and deterministic.
      */
     public static synchronized long[] openingSetupProfile(Object minecraft,Object player) {
+        openingShortSlabSetup=false;
         if(minecraft==null||player==null||launchFace==null||!horizontal(launchFace))
             return new long[]{0L,0L,0L};
         try {
@@ -511,12 +512,8 @@ public final class BridgeAimRuntimeAdapter {
             boolean shortSlab=onBottomLip&&partial&&bottom;
             boolean planned=y>=launchFace.y+2.0;
             boolean stationary=onBottomLip&&Math.sqrt(velocity.x*velocity.x+velocity.z*velocity.z)<.10;
-            Object collided=readField(player,new String[]{"isCollidedHorizontally","field_70123_F"}); // mapping fallback below
+            Object collided=readField(player,new String[]{"isCollidedHorizontally","field_70123_F"});
             boolean collidedHorizontally=Boolean.TRUE.equals(collided);
-            if(!collidedHorizontally) {
-                Object alternate=readField(player,new String[]{"isCollidedHorizontally","field_701 collid"});
-                collidedHorizontally=Boolean.TRUE.equals(alternate);
-            }
             double setupRoom=0.0;
             double edgeDistance=OpeningLedgePlanner.distanceToEdge(
                     new OpeningLedgePlanner.Vec3(x,y,z),
