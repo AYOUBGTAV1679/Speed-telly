@@ -2,7 +2,6 @@ import dev.ayoub.replay.CameraPathPlan;
 import dev.ayoub.replay.BridgeAimRuntimeAdapter;
 import dev.ayoub.replay.ReplayAgent;
 import dev.ayoub.replay.motion.BridgeAimPlanner;
-import dev.ayoub.replay.motion.ClassicReboundPlanner;
 import dev.ayoub.replay.motion.SpeedPitch;
 import dev.ayoub.replay.motion.TurnPath;
 import dev.ayoub.replay.motion.SpeedFinishPlanner;
@@ -778,7 +777,7 @@ public final class CameraControlConformanceTest {
             throw new AssertionError(label + " must be finite, got " + actual);
     }
     private static void testClassicReboundSearch() {
-        if(!ClassicReboundPlanner.needsStraightInput(-.061)
+        if(!SpeedFinishPlanner.ClassicReboundPlanner.needsStraightInput(-.061)
                 || ClassicReboundPlanner.needsStraightInput(-.059))
             throw new AssertionError("ClassicRebound straight-input threshold drifted.");
         assertNear("center rebound angle lower clamp",
