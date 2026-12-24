@@ -1,7 +1,7 @@
 name: Build Speed Telly trace jar (Forge 1.8.9)
 on:
   push:
-    branches: [trace-mod, mod-copy]
+    branches: [trace-mod, mod-copy, feature/mouse-look-turnpath]
   workflow_dispatch:
 permissions:
   contents: write
@@ -28,8 +28,15 @@ jobs:
           done
           ls -la build/libs 2>/dev/null
           ls build/libs/*.jar >/dev/null 2>&1
-      - name: Upload jar to the release
+      - name: Upload branch build artifact
         if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpeedTelly-TRACE-forge1.8.9-mouse-look
+          path: trace-mod/build/libs/speed-telly-mod-1.7.13+forge1.8.9.jar
+          if-no-files-found: error
+      - name: Upload jar to the release
+        if: success() && (github.ref == 'refs/heads/trace-mod' || github.ref == 'refs/heads/mod-copy')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
