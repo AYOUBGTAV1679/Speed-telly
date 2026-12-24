@@ -4,6 +4,8 @@ import dev.ayoub.replay.ReplayAgent;
 import dev.ayoub.replay.motion.BridgeAimPlanner;
 import dev.ayoub.replay.motion.SpeedPitch;
 import dev.ayoub.replay.motion.TurnPath;
+import dev.ayoub.replay.motion.SpeedFinishPlanner;
+import dev.ayoub.replay.motion.OpeningLedgePlanner;
 import java.lang.reflect.Method;
 
 /** JVM-level tests of the source-port camera primitives and camera write equation. */
@@ -31,6 +33,8 @@ public final class CameraControlConformanceTest {
         testBridgeAimLaunchFaceLifecycle();
         testBridgeAimCaptureFailureDoesNotRelearn();
         testBridgeAimFacePatternsAndPhysics();
+        testSpeedFinishWindowAndTrajectory();
+        testOpeningLedgeApproachYaw();
         System.out.println("CameraControlConformanceTest: PASS");
     }
 
@@ -228,6 +232,35 @@ public final class CameraControlConformanceTest {
         if (launch.get(null) != null)
             throw new AssertionError("BridgeAim must not capture a new hit after the camera has already started moving.");
         BridgeAimRuntimeAdapter.reset();
+    }
+
+    private static void testSpeedFinishWindowAndTrajectory() {
+        BridgeAimPlanner.Face ledge = new BridgeAimPlanner.Face(0, 0, 4, 0, 0, -1);
+        BridgeAimPlanner.Face first = BridgeAimPlanner.faceFor(ledge, BridgeAimPlanner.Pattern.SPEED, 0, 1);
+        BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(0, 0, 1);
+        BridgeAimPlanner.Vec3[] eyes = new BridgeAimPlanner.Vec3[8];
+        SpeedFinishPlanner.Aabb[] bodies = new SpeedFinishPlanner.Aabb[8];
+        for (int i = 0; i < eyes.length; i++) {
+            eyes[i] = new BridgeAimPlanner.Vec3(.5, 3.0, .5 + i * .05);
+            bodies[i] = new SpeedFinishPlanner.Aabb(.2, 1.0, .2 + i * .05, .8, 2.8, .8 + i * .05);
+        }
+        SpeedFinishPlanner.Trajectory trajectory = new SpeedFinishPlanner.Trajectory(
+                ledge, eyes, bodies, heading, 4, 4.5, .5f, 4.0f, 20.0f);
+        SpeedFinishPlanner.Window window = SpeedFinishPlanner.window(trajectory, first, eyes[0], .07, .07);
+        if (window == null || !window.valid())
+            throw new AssertionError("SpeedFinish must produce a non-empty geometric pitch window for a reachable face.");
+        SpeedFinishPlanner.classicLook(trajectory, 0, false);
+        SpeedFinishPlanner.recovery(trajectory, 1, false, false);
+    }
+
+    private static void testOpeningLedgeApproachYaw() {
+        OpeningLedgePlanner.Vec3 centered = new OpeningLedgePlanner.Vec3(.5, 0, 0);
+        OpeningLedgePlanner.Vec3 still = new OpeningLedgePlanner.Vec3(0, 0, 0);
+        float noCorrection = OpeningLedgePlanner.approachYaw(centered, 0, still, 0, 0, 0, 0, -1);
+        assertNear("OpeningLedge centered approach", noCorrection, 0, .001);
+        OpeningLedgePlanner.Vec3 offLane = new OpeningLedgePlanner.Vec3(1.5, 0, 0);
+        float correction = OpeningLedgePlanner.approachYaw(offLane, 0, still, 0, 0, 0, 0, -1);
+        assertNear("OpeningLedge clamped lateral correction", correction, 5, .001);
     }
 
     private static void testBridgeAimFacePatternsAndPhysics() {
