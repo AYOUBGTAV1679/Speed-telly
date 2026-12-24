@@ -238,19 +238,23 @@ public final class CameraControlConformanceTest {
         BridgeAimPlanner.Face ledge = new BridgeAimPlanner.Face(0, 0, 4, 0, 0, -1);
         BridgeAimPlanner.Face first = BridgeAimPlanner.faceFor(ledge, BridgeAimPlanner.Pattern.SPEED, 0, 1);
         BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(0, 0, 1);
-        BridgeAimPlanner.Vec3[] eyes = new BridgeAimPlanner.Vec3[8];
-        SpeedFinishPlanner.Aabb[] bodies = new SpeedFinishPlanner.Aabb[8];
+        BridgeAimPlanner.Vec3[] eyes = new BridgeAimPlanner.Vec3[11];
+        SpeedFinishPlanner.Aabb[] bodies = new SpeedFinishPlanner.Aabb[11];
         for (int i = 0; i < eyes.length; i++) {
-            eyes[i] = new BridgeAimPlanner.Vec3(.5, 3.0, .5 + i * .05);
-            bodies[i] = new SpeedFinishPlanner.Aabb(.2, 1.0, .2 + i * .05, .8, 2.8, .8 + i * .05);
+            eyes[i] = new BridgeAimPlanner.Vec3(.5, 3.0, .5 + i * .01);
+            bodies[i] = new SpeedFinishPlanner.Aabb(.2, 2.5, .2, .8, 4.0, .8);
         }
         SpeedFinishPlanner.Trajectory trajectory = new SpeedFinishPlanner.Trajectory(
-                ledge, eyes, bodies, heading, 4, 4.5, .5f, 4.0f, 20.0f);
+                ledge, eyes, bodies, heading, 7, 4.5, .5f, 4.0f, 20.0f);
         SpeedFinishPlanner.Window window = SpeedFinishPlanner.window(trajectory, first, eyes[0], .07, .07);
         if (window == null || !window.valid())
             throw new AssertionError("SpeedFinish must produce a non-empty geometric pitch window for a reachable face.");
-        SpeedFinishPlanner.classicLook(trajectory, 0, false);
-        SpeedFinishPlanner.recovery(trajectory, 1, false, false);
+        SpeedFinishPlanner.ClassicPlan classic = SpeedFinishPlanner.classicLook(trajectory, 0, false);
+        if (classic == null || !Float.isFinite(classic.pitch) || classic.dip < 0)
+            throw new AssertionError("SpeedFinish must select a usable classic sight plan from valid predicted windows.");
+        SpeedFinishPlanner.RecoveryPlan recovery = SpeedFinishPlanner.recovery(trajectory, 1, false, false);
+        if (recovery == null || recovery.ticks.length != 5 || recovery.pitch.length != 5)
+            throw new AssertionError("SpeedFinish must select five ordered recovery contacts when all faces are reachable.");
     }
 
     private static void testOpeningLedgeApproachYaw() {
