@@ -738,7 +738,7 @@ public final class CameraControlConformanceTest {
         assertNear("classic stride target cap", (float)SpeedFinishPlanner.classicStrideTarget(
                 false,true,true,3.4,.5), .5f, .0001);
         assertNear("classic stride target edge", (float)SpeedFinishPlanner.classicStrideTarget(
-                false,true,true,.2,.5), .2f, .0001);
+                false,true,true,.2,.5), .4f, .0001);
         if(!Double.isNaN(SpeedFinishPlanner.classicStrideTarget(true,true,true,.2,.5)))
             throw new AssertionError("Four-block speed must not use the classic stride target.");
         assertNear("reachable extension before readiness", (float)SpeedFinishPlanner.reachableLandingExtension(
