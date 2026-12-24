@@ -248,6 +248,24 @@ $commands = @'
             if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
             return "INPUT " + result.get().intValue();
         }
+        if (p.length == 3 && "OPENING_HANDOFF".equalsIgnoreCase(p[0])) {
+            final float laneYaw = Float.parseFloat(p[1]);
+            final double flatTarget = Double.parseDouble(p[2]);
+            if (!finite(laneYaw) || !finite((float)flatTarget)) return "ERR invalid-opening-handoff";
+            final Object mc = requireMinecraft();
+            final AtomicReference<String> result = new AtomicReference<String>("AIRBORNE");
+            final CountDownLatch completed = new CountDownLatch(1);
+            schedule(mc, new Runnable() {
+                @Override public void run() {
+                    try { result.set(BridgeAimRuntimeAdapter.openingTakeoffHandoff(
+                            mc,getPlayer(mc),laneYaw,flatTarget)); }
+                    catch (Throwable ignored) { result.set("INVALID"); }
+                    finally { completed.countDown(); }
+                }
+            });
+            if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
+            return result.get();
+        }
         if (p.length == 3 && "OPENING_DECISION".equalsIgnoreCase(p[0])) {
             final float approachYaw = Float.parseFloat(p[1]);
             final double flatTarget = Double.parseDouble(p[2]);
@@ -374,6 +392,12 @@ $newMethods = @'
         if response == "WAIT":
             return False
         raise RuntimeError("Camera Agent opening jump decision: " + response)
+
+    def opening_takeoff_handoff(self, lane_yaw, flat_target=0.465):
+        response = self.command("OPENING_HANDOFF %.6f %.6f" % (float(lane_yaw), float(flat_target)))
+        if response in ("AIRBORNE", "WAIT", "READY", "INVALID"):
+            return response
+        raise RuntimeError("Camera Agent opening takeoff handoff: " + response)
 '@
 if (!$py.Contains('    def begin_segment(')) {
     $lookAt = $py.IndexOf('    def look(self, yaw, pitch):')
@@ -427,6 +451,9 @@ $newMotion = @'
         opening_descending_until = 0.0
         opening_descending_next = 0.0
         opening_descending_active = False
+        opening_handoff_ready = False
+        opening_handoff_invalid = False
+        opening_handoff_next = 0.0
 '@
 if (!$py.Contains('self.camera.begin_segment(')) {
     $startMotion = $py.IndexOf('        to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)')
@@ -463,7 +490,15 @@ $py = $py.Replace('            if "jump" and now >= jump_off: self.press("jump",
                 self.press("back", opening_descending_key < 0)
             elif opening_descending_active:
                 opening_descending_active = False
-                opening_descending_key = 2' )
+                opening_descending_key = 2
+            if is_opening and jump and opening_descending_sent and not opening_handoff_ready and not opening_handoff_invalid and now >= opening_handoff_next:
+                handoff = self.camera.opening_takeoff_handoff(approach_yaw, 0.465)
+                opening_handoff_next = now + 0.05
+                if handoff == "READY":
+                    opening_handoff_ready = True
+                elif handoff == "INVALID":
+                    opening_handoff_invalid = True
+                    self.log("OpeningLedge: final takeoff face is not placeable; segment handoff rejected")' )
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind in ("opening", "opener4", "opener5") else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
             entry_ticks = 3 if kind == "speed4" else 4
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
