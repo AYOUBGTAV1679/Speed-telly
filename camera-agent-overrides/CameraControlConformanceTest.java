@@ -354,7 +354,7 @@ public final class CameraControlConformanceTest {
         OpeningLedgePlanner.Block ledge = new OpeningLedgePlanner.Block(0,0,0);
         OpeningLedgePlanner.Vec3 player = new OpeningLedgePlanner.Vec3(.5,1,.5);
         double edge = OpeningLedgePlanner.distanceToEdge(player,ledge,0,1);
-        assertNear("OpeningLedge distance to edge",edge,.5,.001);
+        assertNear("OpeningLedge distance to edge",(float)edge,.5f,.001);
         double room = OpeningLedgePlanner.supportedSetupRoom(player,ledge,0,1,
                 new OpeningLedgePlanner.SurfaceProbe() {
                     @Override public OpeningLedgePlanner.Surface supportAt(OpeningLedgePlanner.Vec3 point,
@@ -362,7 +362,7 @@ public final class CameraControlConformanceTest {
                         return point.z >= 0 ? new OpeningLedgePlanner.Surface(previous.block,previous.height) : null;
                     }
                 },1.0);
-        assertNear("OpeningLedge supported setup room",room,.73,.002);
+        assertNear("OpeningLedge supported setup room",(float)room,.73f,.002);
         if (!OpeningLedgePlanner.readyOnLanding(new OpeningLedgePlanner.Vec3(.5,1,1.6),
                 ledge,0,1,false,1.0))
             throw new AssertionError("OpeningLedge must accept a supported landing with sufficient forward overhang.");
