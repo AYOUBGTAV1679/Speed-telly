@@ -195,5 +195,6 @@ public final class OpeningLedgePlanner {
         double n=Math.sqrt(v.x*v.x+v.y*v.y+v.z*v.z);
         return n==0?new Vec3(0,0,0):v.multiply(1/n);
     }
+    private static boolean finite(double v){return !Double.isNaN(v)&&!Double.isInfinite(v);}
     private static double clamp(double v,double min,double max){return Math.max(min,Math.min(max,v));}
 }
