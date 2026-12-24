@@ -18,6 +18,7 @@ import java.util.List;
 public final class BridgeAimRuntimeAdapter {
     private static final double DEFAULT_REACH = 4.5;
     private static BridgeAimPlanner.Face launchFace;
+    private static OpeningLedgePlanner.Runway plannedOpeningRunway;
     private static BridgeAimPlanner.Pattern activePattern = BridgeAimPlanner.Pattern.DIRECT;
     private static int previousIndex = -1;
     private static boolean launchCaptureAttempted;
@@ -35,6 +36,7 @@ public final class BridgeAimRuntimeAdapter {
 
     public static synchronized void reset() {
         launchFace = null;
+        plannedOpeningRunway = null;
         activePattern = BridgeAimPlanner.Pattern.DIRECT;
         previousIndex = -1;
         launchCaptureAttempted = false;
@@ -71,6 +73,7 @@ public final class BridgeAimRuntimeAdapter {
             if ("OPENING".equalsIgnoreCase(patternName) && finite(openingLaneYaw)) {
                 OpeningLedgePlanner.Runway runway = upcomingOpening(worldOf(minecraft), player, openingLaneYaw);
                 if (runway != null) {
+                    plannedOpeningRunway = runway;
                     launchFace = new BridgeAimPlanner.Face(runway.ledge.x, runway.ledge.y,
                             runway.ledge.z, runway.outwardX, 0, runway.outwardZ);
                 }
@@ -477,6 +480,107 @@ public final class BridgeAimRuntimeAdapter {
                         }
                     });
         } catch(Throwable ignored) { return false; }
+    }
+
+
+    /**
+     * Complete the live RUN_UP_FLIGHT handoff from SprintBridge:
+     * wait while the rear footprint is still supported, resolve the actual
+     * takeoff face (including side-seam ownership), and validate that face
+     * before the next opener stage is allowed to continue.
+     *
+     * Returns AIRBORNE, WAIT, READY, or INVALID. This is called on Minecraft's
+     * main thread so all support and replaceability queries observe one world tick.
+     */
+    public static synchronized String openingTakeoffHandoff(Object minecraft,Object player,
+                                                              float laneYaw,double flatTarget) {
+        if(minecraft==null||player==null||!finite(laneYaw)||!finite((float)flatTarget))
+            return "INVALID";
+        try {
+            Object world=worldOf(minecraft);
+            if(world==null)return "INVALID";
+            Object onGround=readField(player,new String[]{"onGround","field_70122_E"});
+            if(!Boolean.TRUE.equals(onGround))return "AIRBORNE";
+
+            double x=component(player,new String[]{"posX","field_70165_t"});
+            double y=component(player,new String[]{"posY","field_70163_u"});
+            double z=component(player,new String[]{"posZ","field_70161_v"});
+            double width=component(player,new String[]{"width","field_70130_N"});
+            BridgeAimPlanner.Vec3 velocity=entityVelocity(player);
+            Object raw=readField(player,new String[]{"boundingBox","field_70121_D"});
+            if(raw==null)raw=invokeNoArgs(player,new String[]{"getEntityBoundingBox","func_174813_aQ"});
+            if(raw==null)return "INVALID";
+            OpeningLedgePlanner.Aabb bounds=new OpeningLedgePlanner.Aabb(
+                    component(raw,new String[]{"minX","field_72340_a"}),
+                    component(raw,new String[]{"minY","field_72338_b"}),
+                    component(raw,new String[]{"minZ","field_72339_c"}),
+                    component(raw,new String[]{"maxX","field_72336_d"}),
+                    component(raw,new String[]{"maxY","field_72337_e"}),
+                    component(raw,new String[]{"maxZ","field_72334_f"}));
+            OpeningLedgePlanner.Block footing=currentFooting(world,player);
+            if(footing==null)return "INVALID";
+            BridgeAimPlanner.Face footingFace=new BridgeAimPlanner.Face(
+                    footing.x,footing.y,footing.z,0,0,1);
+            boolean footingPartial=!isFullCube(world,footingFace);
+            OpeningLedgePlanner.Surface surface=new OpeningLedgePlanner.Surface(footing,y);
+            OpeningLedgePlanner.SurfaceProbe probe=new OpeningLedgePlanner.SurfaceProbe() {
+                @Override public OpeningLedgePlanner.Surface supportAt(
+                        OpeningLedgePlanner.Vec3 point,OpeningLedgePlanner.Surface previous,double maxStep) {
+                    try { return openingSupportAt(world,player,point,previous,maxStep); }
+                    catch(Throwable ignored) { return null; }
+                }
+                @Override public boolean faceOpen(OpeningLedgePlanner.Block block,int outX,int outZ) {
+                    try { return isReplaceable(world,player,block.x+outX,block.y,block.z+outZ); }
+                    catch(Throwable ignored) { return false; }
+                }
+            };
+
+            // Match SprintBridge's rear-footprint probe exactly, including the
+            // partial-block half-step offsets.
+            boolean halfStep=y<footing.y+.99;
+            double rearOffset=-width*.49;
+            if(footingPartial)rearOffset=halfStep?-.01:.18;
+            double yawRadians=Math.toRadians(component(player,new String[]{"rotationYaw","field_70177_z"}));
+            OpeningLedgePlanner.Vec3 rear=new OpeningLedgePlanner.Vec3(
+                    x-Math.sin(yawRadians)*rearOffset,y,
+                    z+Math.cos(yawRadians)*rearOffset);
+            boolean setupReady=false;
+            if(launchFace!=null&&horizontal(launchFace)) {
+                setupReady=OpeningLedgePlanner.readyOnLanding(
+                        new OpeningLedgePlanner.Vec3(x,y,z),
+                        new OpeningLedgePlanner.Block(launchFace.x,launchFace.y,launchFace.z),
+                        launchFace.sx,launchFace.sz,!isFullCube(world,launchFace),y);
+            }
+            if(!setupReady&&OpeningLedgePlanner.runwayContinues(surface,rear,laneYaw,probe))
+                return "WAIT";
+
+            OpeningLedgePlanner.Runway runwayEnd=plannedOpeningRunway;
+            if(runwayEnd==null&&launchFace!=null&&horizontal(launchFace)) {
+                runwayEnd=new OpeningLedgePlanner.Runway(
+                        new OpeningLedgePlanner.Block(launchFace.x,launchFace.y,launchFace.z),
+                        launchFace.sx,launchFace.sz);
+            }
+            boolean runwayPartial=runwayEnd!=null&&!isFullCube(world,new BridgeAimPlanner.Face(
+                    runwayEnd.ledge.x,runwayEnd.ledge.y,runwayEnd.ledge.z,
+                    runwayEnd.outwardX,0,runwayEnd.outwardZ));
+            boolean sprinting=Boolean.TRUE.equals(invokeNoArgs(player,new String[]{"isSprinting","func_70051_ag"}));
+            OpeningLedgePlanner.PlayerState state=new OpeningLedgePlanner.PlayerState(
+                    new OpeningLedgePlanner.Vec3(x,y,z),
+                    new OpeningLedgePlanner.Vec3(velocity.x,velocity.y,velocity.z),
+                    bounds,(float)component(player,new String[]{"rotationYaw","field_70177_z"}),
+                    width,.6,movementSpeed(player),jumpBoost(player),sprinting);
+            OpeningLedgePlanner.Runway actual=OpeningLedgePlanner.atTakeoff(
+                    footing,state,runwayEnd,footingPartial,runwayPartial,probe);
+            if(actual==null)return "INVALID";
+
+            launchFace=new BridgeAimPlanner.Face(actual.ledge.x,actual.ledge.y,actual.ledge.z,
+                    actual.outwardX,0,actual.outwardZ);
+            plannedOpeningRunway=actual;
+            if(!openingCanApproach(minecraft,player,laneYaw))return "INVALID";
+            return "READY";
+        } catch(Throwable ignored) {
+            return "INVALID";
+        }
     }
 
     private static BridgeAimPlanner.Vec3 lookVector(float pitch,float yaw,double reach) {
