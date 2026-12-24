@@ -228,6 +228,22 @@ $commands = @'
             if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
             return "INPUT " + result.get().intValue();
         }
+        if (p.length == 2 && "OPENING_DESCENDING".equalsIgnoreCase(p[0])) {
+            final double flatTarget = Double.parseDouble(p[1]);
+            if (!finite((float)flatTarget)) return "ERR invalid-opening-target";
+            final Object mc = requireMinecraft();
+            final AtomicReference<Integer> result = new AtomicReference<Integer>(Integer.valueOf(2));
+            final CountDownLatch completed = new CountDownLatch(1);
+            schedule(mc, new Runnable() {
+                @Override public void run() {
+                    try { result.set(Integer.valueOf(BridgeAimRuntimeAdapter.openingDescendingInput(getPlayer(mc),flatTarget))); }
+                    catch (Throwable ignored) { }
+                    finally { completed.countDown(); }
+                }
+            });
+            if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
+            return "INPUT " + result.get().intValue();
+        }
         if (p.length == 3 && "OPENING_DECISION".equalsIgnoreCase(p[0])) {
             final float approachYaw = Float.parseFloat(p[1]);
             final double flatTarget = Double.parseDouble(p[2]);
@@ -340,6 +356,13 @@ $newMethods = @'
             return int(parts[1])
         raise RuntimeError("Camera Agent opening setup input: " + response)
 
+    def opening_descending_input(self, flat_target=0.465):
+        response = self.command("OPENING_DESCENDING %.6f" % float(flat_target))
+        parts = response.split()
+        if len(parts) == 2 and parts[0] == "INPUT":
+            return int(parts[1])
+        raise RuntimeError("Camera Agent opening descending input: " + response)
+
     def opening_should_jump(self, approach_yaw, flat_target=0.465):
         response = self.command("OPENING_DECISION %.6f %.6f" % (float(approach_yaw), float(flat_target)))
         if response == "JUMP":
@@ -395,6 +418,11 @@ $newMotion = @'
         opening_setup_sent = False
         opening_setup_key = 0
         opening_setup_until = 0.0
+        opening_descending_sent = False
+        opening_descending_key = 2
+        opening_descending_until = 0.0
+        opening_descending_next = 0.0
+        opening_descending_active = False
 '@
 if (!$py.Contains('self.camera.begin_segment(')) {
     $startMotion = $py.IndexOf('        to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)')
@@ -418,11 +446,24 @@ $py = $py.Replace('            if "jump" and now >= jump_off: self.press("jump",
                 self.press("forward", opening_setup_key > 0)
                 self.press("back", opening_setup_key < 0)
             elif opening_setup_key:
-                opening_setup_key = 0' )
+                opening_setup_key = 0
+            if is_opening and jump and not opening_descending_sent and now >= jump_off + 0.05 and now >= opening_descending_next:
+                opening_descending_key = self.camera.opening_descending_input(0.465)
+                opening_descending_next = now + 0.05
+                if opening_descending_key != 2:
+                    opening_descending_sent = True
+                    opening_descending_until = now + 0.05
+                    opening_descending_active = True
+            if opening_descending_active and now < opening_descending_until:
+                self.press("forward", opening_descending_key > 0)
+                self.press("back", opening_descending_key < 0)
+            elif opening_descending_active:
+                opening_descending_active = False
+                opening_descending_key = 2' )
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind in ("opening", "opener4", "opener5") else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
             entry_ticks = 3 if kind == "speed4" else 4
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
-if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))') -or !$py.Contains('opening_mode=is_opening') -or !$py.Contains('self.camera.opening_should_jump(approach_yaw, 0.465)') -or !$py.Contains('self.camera.opening_setup_input()') -or !$py.Contains('self.travel_keys_with_plan(')) {
+if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))') -or !$py.Contains('opening_mode=is_opening') -or !$py.Contains('self.camera.opening_should_jump(approach_yaw, 0.465)') -or !$py.Contains('self.camera.opening_setup_input()') -or !$py.Contains('self.camera.opening_descending_input(0.465)') -or !$py.Contains('self.travel_keys_with_plan(')) {
     throw 'Python camera client/Engine is missing an OpeningLedge query method or full Java camera path connection.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
