@@ -288,10 +288,13 @@ $newMethods = @'
             mode = "DIRECT"
         command = "FRAME %d %s %d %d" % (max(0, int(sample)), mode, max(0, int(aim_index)), max(0, min(4, int(lead_ticks))))
         motion_yaw = float(movement_yaw) if movement_yaw is not None else float("nan")
-        command += " %.6f %d %d %d %d %.6f %d %d %.6f %.6f" % (
-            motion_yaw, max(1, min(3, int(recovery_rise))), 1 if cap_last else 0,
+        motion_yaw_text = "NaN" if motion_yaw != motion_yaw else "%.6f" % motion_yaw
+        landing_edge = float(last_landing_edge)
+        landing_edge_text = "NaN" if landing_edge != landing_edge else "%.6f" % landing_edge
+        command += " %s %d %d %d %d %s %d %d %.6f %.6f" % (
+            motion_yaw_text, max(1, min(3, int(recovery_rise))), 1 if cap_last else 0,
             1 if recovering_from_four else 0, 1 if five_recovery else 0,
-            float(last_landing_edge), max(0, min(8, int(entry_ticks))),
+            landing_edge_text, max(0, min(8, int(entry_ticks))),
             1 if fourth_block else 0, max(0.0, min(1.0, float(sight_fraction))),
             max(0.0, min(12.0, float(preferred_dip))))
         response = self.command(command)
