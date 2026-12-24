@@ -110,7 +110,7 @@ $commands = @'
             cameraOwned = true;
             return "SEGMENT_READY";
         }
-        if ((p.length == 2 || p.length == 4 || p.length == 5 || p.length == 6 || p.length == 7 || p.length == 8) && "FRAME".equalsIgnoreCase(p[0])) {
+        if ((p.length == 2 || p.length == 4 || p.length == 5 || p.length == 6 || p.length == 7 || p.length == 8 || p.length == 13) && "FRAME".equalsIgnoreCase(p[0])) {
             final CameraPathPlan plan = cameraPath;
             if (plan == null) return "ERR no-segment";
             final long sample = Long.parseLong(p[1]);
@@ -123,7 +123,12 @@ $commands = @'
             final float parsedMovementYaw = p.length >= 6 ? Float.parseFloat(p[5]) : Float.NaN;
             final float movementYaw = finite(parsedMovementYaw) ? parsedMovementYaw : pathYaw;
             final int recoveryRise = p.length >= 7 ? Math.max(1, Math.min(3, Integer.parseInt(p[6]))) : 1;
-            final boolean capLast = p.length == 8 && "1".equals(p[7]);
+            final boolean capLast = (p.length == 8 || p.length == 13) && "1".equals(p[7]);
+            final boolean recoveringFromFour = p.length == 13 && "1".equals(p[8]);
+            final boolean fiveRecovery = p.length == 13 && "1".equals(p[9]);
+            final double lastLandingEdge = p.length == 13 ? Double.parseDouble(p[10]) : Double.NaN;
+            final int entryTicks = p.length == 13 ? Math.max(0, Math.min(8, Integer.parseInt(p[11]))) : 4;
+            final boolean fourthBlock = p.length == 13 && "1".equals(p[12]);
             final Object mc = requireMinecraft();
             final AtomicReference<Float> appliedYaw = new AtomicReference<Float>(Float.valueOf(pathYaw));
             lastCameraCommandNanos = System.nanoTime();
@@ -144,7 +149,7 @@ $commands = @'
                                 ? BridgeAimRuntimeAdapter.adjustOpeningYaw(getPlayer(mc), pathYaw) : pathYaw;
                         appliedYaw.set(Float.valueOf(yaw));
                         applyLook(mc, yaw, pitch);
-                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw, recoveryRise, capLast, sample / 400.0);
+                        float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw, recoveryRise, capLast, sample / 400.0, recoveringFromFour, fiveRecovery, lastLandingEdge, entryTicks, fourthBlock);
                         if (finite(aimedPitch) && Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
                         if (!mouseInstallFailed) lastError = "";
                     } catch (Throwable error) {
@@ -268,13 +273,20 @@ $newMethods = @'
         if response != "SEGMENT_READY":
             raise RuntimeError("Camera Agent segment setup: " + response)
 
-    def frame(self, sample, aim_mode="DIRECT", aim_index=0, lead_ticks=0, movement_yaw=None, recovery_rise=1, cap_last=False):
+    def frame(self, sample, aim_mode="DIRECT", aim_index=0, lead_ticks=0, movement_yaw=None,
+              recovery_rise=1, cap_last=False, recovering_from_four=False,
+              five_recovery=False, last_landing_edge=float("nan"), entry_ticks=4,
+              fourth_block=False):
         mode = str(aim_mode).upper()
         if mode not in ("DIRECT", "FLAT", "FLAT_SPEED", "SPEED", "RECOVERY", "OPENING"):
             mode = "DIRECT"
         command = "FRAME %d %s %d %d" % (max(0, int(sample)), mode, max(0, int(aim_index)), max(0, min(4, int(lead_ticks))))
         motion_yaw = float(movement_yaw) if movement_yaw is not None else float("nan")
-        command += " %.6f %d %d" % (motion_yaw, max(1, min(3, int(recovery_rise))), 1 if cap_last else 0)
+        command += " %.6f %d %d %d %d %.6f %d %d" % (
+            motion_yaw, max(1, min(3, int(recovery_rise))), 1 if cap_last else 0,
+            1 if recovering_from_four else 0, 1 if five_recovery else 0,
+            float(last_landing_edge), max(0, min(8, int(entry_ticks))),
+            1 if fourth_block else 0)
         response = self.command(command)
         parts = response.split()
         if len(parts) >= 4 and parts[0] == "POSE":
