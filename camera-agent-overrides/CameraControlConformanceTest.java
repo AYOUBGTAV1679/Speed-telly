@@ -250,10 +250,15 @@ public final class CameraControlConformanceTest {
         assertFinite("OpeningLedge runtime pitch", aim[1]);
         if (!(aim[1] < 0.0f))
             throw new AssertionError("OpeningLedge must raise the camera above the collision hit point before the opener stroke.");
-        float[] predicted = BridgeAimRuntimeAdapter.openingAim(mc,player,0.0f,.5,1.5,4,false);
+        if (aim.length < 4 || !Float.isFinite(aim[2]) || !Float.isFinite(aim[3])
+                || aim[2] < 0 || aim[3] <= 0)
+            throw new AssertionError("OpeningLedge aim must also return its corner radius and per-sample entry pitch rate.");
+        float[] predicted = BridgeAimRuntimeAdapter.openingAim(mc,player,0.0f,.5,1.5,4,.5,false);
         if (predicted == null)
             throw new AssertionError("OpeningLedge must also plan from the predicted eye at the end of the approach turn.");
         assertFinite("OpeningLedge predicted-eye pitch",predicted[1]);
+        assertFinite("OpeningLedge predicted corner radius",predicted[2]);
+        assertFinite("OpeningLedge predicted entry rate",predicted[3]);
         BridgeAimRuntimeAdapter.reset();
     }
 
