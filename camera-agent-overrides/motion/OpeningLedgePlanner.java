@@ -472,5 +472,6 @@ public final class OpeningLedgePlanner {
         return n==0?new Vec3(0,0,0):v.multiply(1/n);
     }
     private static boolean finite(double v){return !Double.isNaN(v)&&!Double.isInfinite(v);}
+    private static int floor(double value){int i=(int)value;return value<i?i-1:i;}
     private static double clamp(double v,double min,double max){return Math.max(min,Math.min(max,v));}
 }
