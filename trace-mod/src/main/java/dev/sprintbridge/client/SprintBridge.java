@@ -20,6 +20,7 @@ import dev.sprintbridge.core.FlatLine;
 import dev.sprintbridge.core.TurnPath;
 import dev.sprintbridge.core.SpeedPitch;
 import dev.sprintbridge.core.TurnKeys;
+import dev.sprintbridge.core.MouseLookPath;
 
 import java.io.IOException;
 import dev.sprintbridge.client.OffsetProfile.Group;
@@ -81,6 +82,7 @@ public final class SprintBridge {
     private static float forwardYaw, forwardPitch, placementYaw, speedForwardEnd;
     private static LandingPreview preview;
     private static final TurnPath sweep = new TurnPath();
+    private static final MouseLookPath mouseLookPath = new MouseLookPath();
     private static final TurnKeys turnKeys = new TurnKeys();
     private static final ClickCadence clicks = new ClickCadence();
     private static long tickSample, sample;
@@ -206,6 +208,21 @@ public final class SprintBridge {
 
     public static boolean controlsLook() {
         return FINISH.looking() || held() && (sweep.active() || CYCLE.backward() || pitchArc.active() && (opener || openingLedge != null));
+    }
+
+    /** Route manual mouse input through the same sampled TurnPath curve used by camera strokes. */
+    public static int[] routeMouse(int deltaX, int deltaY) {
+        Minecraft client = Minecraft.getMinecraft();
+        if (client.thePlayer == null || client.currentScreen != null || !client.inGameHasFocus || client.isGamePaused()) {
+            mouseLookPath.reset();
+            return new int[] { deltaX, deltaY };
+        }
+        return mouseLookPath.transform(client.thePlayer.rotationYaw, client.thePlayer.rotationPitch,
+                deltaX, deltaY, client.gameSettings.mouseSensitivity, client.gameSettings.invertMouse);
+    }
+
+    public static void resetMousePath() {
+        mouseLookPath.reset();
     }
 
     public static void frameLook(Minecraft client, float partialTicks) {
