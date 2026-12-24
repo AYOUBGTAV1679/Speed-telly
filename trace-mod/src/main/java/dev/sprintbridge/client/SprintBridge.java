@@ -218,8 +218,7 @@ public final class SprintBridge {
             return new int[] { deltaX, deltaY };
         }
         return mouseLookPath.transform(client.thePlayer.rotationYaw, client.thePlayer.rotationPitch,
-                deltaX, deltaY, client.gameSettings.mouseSensitivity, client.gameSettings.invertMouse,
-                System.nanoTime());
+                deltaX, deltaY, client.gameSettings.mouseSensitivity, client.gameSettings.invertMouse);
     }
 
     public static void resetMousePath() {
