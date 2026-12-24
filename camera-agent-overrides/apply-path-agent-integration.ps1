@@ -392,6 +392,9 @@ $newMotion = @'
         t0 = time.perf_counter()
         jump_off = t0 + rng.uniform(.055, .085)
         if jump: self.press("jump", True)
+        opening_setup_sent = False
+        opening_setup_key = 0
+        opening_setup_until = 0.0
 '@
 if (!$py.Contains('self.camera.begin_segment(')) {
     $startMotion = $py.IndexOf('        to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)')
@@ -406,10 +409,20 @@ $py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '        
             entry_ticks = 3 if kind == "speed4" else 4
             camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys_with_plan(camera_yaw - self.camera_base_yaw, int(round(t * 8000.0)))')
+$py = $py.Replace('            if "jump" and now >= jump_off: self.press("jump", False)', '            if "jump" and now >= jump_off: self.press("jump", False)
+            if is_opening and jump and now >= jump_off and not opening_setup_sent:
+                opening_setup_key = self.camera.opening_setup_input()
+                opening_setup_until = now + 0.05
+                opening_setup_sent = True
+            if opening_setup_key and now < opening_setup_until:
+                self.press("forward", opening_setup_key > 0)
+                self.press("back", opening_setup_key < 0)
+            elif opening_setup_key:
+                opening_setup_key = 0' )
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind in ("opening", "opener4", "opener5") else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
             entry_ticks = 3 if kind == "speed4" else 4
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
-if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))') -or !$py.Contains('opening_mode=is_opening') -or !$py.Contains('self.camera.opening_should_jump(approach_yaw, 0.465)') -or !$py.Contains('self.travel_keys_with_plan(')) {
+if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))') -or !$py.Contains('opening_mode=is_opening') -or !$py.Contains('self.camera.opening_should_jump(approach_yaw, 0.465)') -or !$py.Contains('self.camera.opening_setup_input()') -or !$py.Contains('self.travel_keys_with_plan(')) {
     throw 'Python camera client/Engine is missing an OpeningLedge query method or full Java camera path connection.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
@@ -445,7 +458,7 @@ if (!$py.Contains('    def travel_keys_with_plan(self, yaw_deg, sample):')) {
 $readmePath = Join-Path $SourceRoot 'README-AR.txt'
 $readme = [IO.File]::ReadAllText($readmePath) -replace "\r\n", $nl
 $oldPortNote = 'النقل يخص طبقة التحكم الفعلية بالكاميرا وإيقاف مدخل الماوس المتعارض. لم أنقل مخطط المود الكامل مثل TurnPath وBridgeAim وقرارات التصويب المعتمدة على هندسة العالم؛ منحنيات وتوقيتات برنامج Bridge تبقى كما هي.'
-$newPortNote = 'تم ربط TurnPath وFlatLine وSpeedPitch وBridgeAim داخل Java Camera Agent. أضيف تنبؤ predictEntryInputs بساعة 400 عينة لكل tick، ويستخدم حركة TurnPath الأصلية وقطاعات 45 درجة وتسارع sprint الأصلي 0.02548/0.0196. يمرر ReplayAgent المسار الفعّال وموضع العينة إلى Runtime Adapter، ثم تُستخدم مصفوفة turningInputs فعليًا في توقع العين وصندوق اللاعب، مع التحول إلى diagonal input بعد نهاية المصفوفة كما في SpeedFinish. صار Recovery يبني توقعًا مستقلًا لكل entry=5/4/3 بدل إعادة استخدام مسار واحد. ما زالت واجهة التطبيق لا توفر approachSideSector وapproachSideTick وapproachBackTick وpostFlatLeadIn وtightRebound handoff من SprintBridge، كما أن بحث planClassic الكامل لكل بدائل brake/coast غير منقول؛ هذه ليست مدخلات يمكن اختلاقها بأمان. OpeningLedge لديه حسابات collision/ray وقرار القفز وsetup-air query، لكن لم تُربط جميع فروع محرك الحركة بها تلقائيًا. لم يحدث اختبار حي داخل Lunar/Minecraft 1.8.9، لذلك لا أصف النقل بأنه مطابق بالكامل.'
+$newPortNote = 'تم نقل مسار TurnPath وFlatLine وSpeedPitch وBridgeAim إلى Java Agent داخل اللعبة. صار SpeedFinish يبحث تلقائيًا عن بدائل coast/brake ويختار خطة Classic، ثم يعيد توقيت التوقف والفرملة والاتجاه إلى محرك WASD؛ كما يستخدم توقع حركة مستقلًا لنوافذ Recovery 5/4/3. في OpeningLedge صار نوعا opener4/opener5 معروفين فعلًا، ويُفحص توقيت القفز عبر بيانات التصادم الحية مع انتظار محدود، ثم يُطبّق setupAirInput مرة واحدة في بداية القفزة. تبقى بعض متغيرات SprintBridge الداخلية غير متاحة من محرك Windows، ومنها preview.brakeDuration الفعلي وحالات approachSideTick/approachBackTick وtightRebound handoff وclassicAfterFlat/recoveringAfterFlat؛ لذلك لا تزال قيم بعض خيارات البحث افتراضية بدل أن تكون نسخة كاملة من حالة المود. ولم يتم اختبار اللعبة الحي داخل Lunar/Minecraft 1.8.9.'
 if ($readme.Contains($oldPortNote)) {
     $readme = $readme.Replace($oldPortNote, $newPortNote)
 } elseif (!$readme.Contains('SpeedFinishPlanner مستقل عن Minecraft')) {
