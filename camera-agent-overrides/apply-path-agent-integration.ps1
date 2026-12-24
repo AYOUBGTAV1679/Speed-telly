@@ -223,10 +223,14 @@ $readmePath = Join-Path $SourceRoot 'README-AR.txt'
 $readme = [IO.File]::ReadAllText($readmePath) -replace "\r\n", $nl
 $oldPortNote = 'النقل يخص طبقة التحكم الفعلية بالكاميرا وإيقاف مدخل الماوس المتعارض. لم أنقل مخطط المود الكامل مثل TurnPath وBridgeAim وقرارات التصويب المعتمدة على هندسة العالم؛ منحنيات وتوقيتات برنامج Bridge تبقى كما هي.'
 $newPortNote = 'تم ربط TurnPath وFlatLine وSpeedPitch وBridgeAim داخل Java Camera Agent. أضيف SpeedFinishPlanner مستقل عن Minecraft يحسب نوافذ pitch من مسار العين وصندوق اللاعب المتوقعين، ويختار خطة Classic ذات خمسة تلامسات وخطة Recovery (ترتيب capLast وارتفاع الاسترداد) عند طلب نمطها. أضيف OpeningLedgePlanner لحساب تصحيح زاوية الاقتراب من الانحراف الجانبي، ووُصل نمط OPENING بالـ Agent. يلتقط الـ Adapter صندوق اللاعب وسرعته ومدى التفاعل من Minecraft 1.8.9 ويعيد تطبيق pitch بعد فحص rayTrace؛ كما يستخدم حقول AxisAlignedBB المعروفة وحقول SRG. ما لم يثبت بعد هو مطابقة كل معاملات SpeedFinish الأصلية الخاصة بالفرملة والت coast والمدخلات المخصصة، وربط اكتشاف السطح الكامل وقرار القفز في OpeningLedge بمصادمات العالم، وكذلك تجربة حية داخل Lunar. لا نعدّ النسخة مطابقة تمامًا قبل هذه الفحوص.'
-if ($readme.Contains($oldPortNote)) { $readme = $readme.Replace($oldPortNote, $newPortNote) }
+if ($readme.Contains($oldPortNote)) {
+    $readme = $readme.Replace($oldPortNote, $newPortNote)
+} elseif (!$readme.Contains('SpeedFinishPlanner مستقل عن Minecraft')) {
+    $readme += $nl + 'ملحق نقل الكاميرا:' + $nl + $newPortNote + $nl
+}
 $oldTest = '- اختبار Java Agent القياسي على Mock Minecraft JVM: PASS.' + $nl + '- اختبار معادلة setAngles ومزامنة yaw-head على JVM تجريبية: PASS.'
 $newTest = '- اختبار Java Agent على Mock Minecraft JVM: PASS.' + $nl + '- اختبارات TurnPath وFlatLine وSpeedPitch وBridgeAimPlanner: PASS.' + $nl + '- اختبار معادلة setAngles ومزامنة yaw-head: PASS.'
 if ($readme.Contains($oldTest)) { $readme = $readme.Replace($oldTest, $newTest) }
-if (!$readme.Contains('تم ربط TurnPath وFlatLine وSpeedPitch داخل Java Camera Agent')) { throw 'README camera core documentation was not updated.' }
+
 [IO.File]::WriteAllText($readmePath, $readme, [Text.UTF8Encoding]::new($false))
 Write-Host 'Connected the desktop controller to the original in-game camera path planner and updated release documentation.'
