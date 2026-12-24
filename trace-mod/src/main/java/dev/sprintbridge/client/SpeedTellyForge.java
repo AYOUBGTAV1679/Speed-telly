@@ -57,9 +57,18 @@ public final class SpeedTellyForge {
         ControlledMouse(net.minecraft.util.MouseHelper original) { this.original=original; }
         @Override public void mouseXYChange() {
             original.mouseXYChange();
-            boolean held=SprintBridge.controlsLook();
-            deltaX=held ? 0 : original.deltaX;
-            deltaY=held ? 0 : original.deltaY;
+            if (SprintBridge.controlsLook()) {
+                // The automated Speed Telly stroke owns the camera for this frame.
+                SprintBridge.resetMousePath();
+                deltaX=0;
+                deltaY=0;
+            } else {
+                // Keep vanilla's sensitivity and camera pipeline, but curve manual
+                // input through the same TurnPath engine as the automated strokes.
+                int[] routed=SprintBridge.routeMouse(original.deltaX,original.deltaY);
+                deltaX=routed[0];
+                deltaY=routed[1];
+            }
         }
         @Override public void grabMouseCursor() { original.grabMouseCursor(); deltaX=original.deltaX; deltaY=original.deltaY; }
         @Override public void ungrabMouseCursor() { original.ungrabMouseCursor(); }
@@ -70,13 +79,10 @@ public final class SpeedTellyForge {
         SprintBridge.frameLook(mc,event.renderTickTime);
         TraceLog.frame(mc,event.renderTickTime);
         MovementKeys.update(mc);
-        if (SprintBridge.controlsLook()) {
-            // Other mods can supply their own mouse reader. Drain its deltas
-            // normally while the bridge owns the camera, including with OptiFine.
-            if (mc.mouseHelper != null && !(mc.mouseHelper instanceof ControlledMouse))
-                mc.mouseHelper = new ControlledMouse(mc.mouseHelper);
-        } else if (mc.mouseHelper instanceof ControlledMouse) {
-            mc.mouseHelper = ((ControlledMouse) mc.mouseHelper).original;
-        }
+        // Keep the adapter installed in normal play as well as during an
+        // automated stroke, so manual mouse input uses the shared TurnPath.
+        // It wraps whichever helper is active, including OptiFine replacements.
+        if (mc.mouseHelper != null && !(mc.mouseHelper instanceof ControlledMouse))
+            mc.mouseHelper = new ControlledMouse(mc.mouseHelper);
     }
 }
