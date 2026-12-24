@@ -364,6 +364,17 @@ public final class CameraControlConformanceTest {
         OpeningLedgePlanner.Vec3 offLane = new OpeningLedgePlanner.Vec3(1.5, 0, 0);
         float correction = OpeningLedgePlanner.approachYaw(offLane, 0, still, 0, 0, 0, 0, -1);
         assertNear("OpeningLedge clamped lateral correction", correction, 5, .001);
+
+        BridgeAimRuntimeAdapter.reset();
+        MockAimMinecraft mc = new MockAimMinecraft();
+        MockAimPlayer player = new MockAimPlayer();
+        player.posX = 1.5;
+        BridgeAimRuntimeAdapter.begin(mc, player, "OPENING", 0.0f);
+        float correctedStart = BridgeAimRuntimeAdapter.adjustOpeningYaw(player, 0.0f);
+        float correctedMid = BridgeAimRuntimeAdapter.adjustOpeningYaw(player, 20.0f);
+        assertNear("OpeningLedge correction is fixed for the entire camera stroke",
+                correctedMid - correctedStart, 20.0f, .001);
+        BridgeAimRuntimeAdapter.reset();
     }
 
     private static void testBridgeAimFacePatternsAndPhysics() {
