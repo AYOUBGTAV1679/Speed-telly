@@ -172,10 +172,10 @@ $commands = @'
             });
             if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
             if (failure.get() != null) return "ERR " + safe(failure.get());
-            int[] motionPlan = BridgeAimRuntimeAdapter.classicMotionPlan();
+            long[] motionPlan = BridgeAimRuntimeAdapter.classicMotionPlan();
             String motionSuffix = motionPlan == null ? "" : String.format(java.util.Locale.ROOT,
-                    " PLAN %d %d %d %d %d", motionPlan[0], motionPlan[1], motionPlan[2],
-                    motionPlan[3], motionPlan[4]);
+                    " PLAN %d %d %d %d %d %d %d %d %d", motionPlan[0], motionPlan[1], motionPlan[2],
+                    motionPlan[3], motionPlan[4], motionPlan[5], motionPlan[6], motionPlan[7], motionPlan[8]);
             return "POSE " + String.format(java.util.Locale.ROOT, "%.6f %.6f", appliedYaw.get().floatValue(), appliedPitch.get().floatValue())
                     + (mouseInstallFailed ? " WARN" : " APPLIED") + motionSuffix;
         }
@@ -318,8 +318,8 @@ $newMethods = @'
             if parts[3] == "WARN":
                 self.warning = "MouseHelper suppression warning"
             plan_at = 5 if parts[3] == "WARN" else 4
-            if len(parts) >= plan_at + 6 and parts[plan_at] == "PLAN":
-                self.last_motion_plan = tuple(int(value) for value in parts[plan_at + 1:plan_at + 6])
+            if len(parts) >= plan_at + 10 and parts[plan_at] == "PLAN":
+                self.last_motion_plan = tuple(int(value) for value in parts[plan_at + 1:plan_at + 10])
             return yaw, pitch
         raise RuntimeError("Camera Agent frame: " + response)
 
@@ -355,24 +355,41 @@ if (!$py.Contains('    def begin_segment(')) {
     $py = $py.Insert($releaseAt, $newMethods.TrimEnd() + $nl + $nl)
 }
 $newMotion = @'
-        # Use original Speed Telly camera path primitives in the in-game Java Agent.
+        # Camera motion is evaluated in the game-side Java Agent; opener setup is checked against live collision geometry.
+        is_opening = kind in ("opening", "opener4", "opener5")
+        is_flat = kind in ("flat", "opening", "opener4", "opener5")
         total_samples = max(1, int(round(dur * 8000.0)))
         bs, be = int(round(b0 * 8000.0)), int(round(b1 * 8000.0))
         fs, fe = int(round(f0 * 8000.0)), int(round(f1 * 8000.0))
         mix = rng.uniform(0.0, 2.0)
         self.press("sprint", True)
-        t0 = time.perf_counter()
         self.camera.begin_segment(total_samples, bs, be, fs, fe,
                                   self.camera_base_yaw, turn, p_start, pp, p_end,
                                   mix=mix, centered=(kind == "flat"),
                                   rhythm=rng.uniform(-.025, .025), time_bias=0.0,
-                                  pitch_bow=0.0, flat_mode=(kind in ("flat", "opening")),
+                                  pitch_bow=0.0, flat_mode=is_flat,
                                   flat_bend=rng.uniform(2.0, 5.0),
-                                  speed_pitch_mode=(kind not in ("flat", "opening")), pitch_bias=0.0,
-                                  opening_mode=(kind == "opening"), flat_sweep_peak=rng.uniform(.59, .69),
+                                  speed_pitch_mode=(not is_flat), pitch_bias=0.0,
+                                  opening_mode=is_opening, flat_sweep_peak=rng.uniform(.59, .69),
                                   opener_face_height=rng.uniform(.16, .86),
                                   opener_corner_height=rng.uniform(.16, .86),
                                   opening_lift=rng.uniform(1.3, 1.7))
+        if is_opening and jump:
+            jump_ready = False
+            jump_deadline = time.perf_counter() + 1.8
+            approach_yaw = self.camera_base_yaw + turn
+            while not self.panic and self.hold_ok() and time.perf_counter() < jump_deadline:
+                camera_yaw, _ = self.camera.frame(0, "OPENING", 0, 0, approach_yaw, entry_ticks=3)
+                self.travel_keys(camera_yaw - self.camera_base_yaw)
+                if self.camera.opening_should_jump(approach_yaw, 0.465):
+                    jump_ready = True
+                    break
+                time.sleep(.025)
+            if not jump_ready:
+                self.log("OpeningLedge: runway did not reach a safe jump window; segment cancelled")
+                self.press("jump", False)
+                return
+        t0 = time.perf_counter()
         jump_off = t0 + rng.uniform(.055, .085)
         if jump: self.press("jump", True)
 '@
@@ -385,16 +402,46 @@ if (!$py.Contains('self.camera.begin_segment(')) {
     $py = $py.Substring(0, $startMotion) + $newMotion.TrimEnd() + $py.Substring($endMotion)
 }
 $py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '            lead_ticks = max(0, min(4, int(max(0.0, nxt - now) * 20.0 + 0.999)))
-            aim_mode = "OPENING" if kind == "opening" else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
-            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)')
-$py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
-$py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind == "opening" else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
-            self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)')
-if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)') -or !$py.Contains('opening_mode=(kind == "opening")')) {
+            aim_mode = "OPENING" if kind in ("opening", "opener4", "opener5") else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
+            entry_ticks = 3 if kind == "speed4" else 4
+            camera_yaw, camera_pitch = self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
+$py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys_with_plan(camera_yaw - self.camera_base_yaw, int(round(t * 8000.0)))')
+$py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind in ("opening", "opener4", "opener5") else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
+            entry_ticks = 3 if kind == "speed4" else 4
+            self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
+if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))') -or !$py.Contains('opening_mode=is_opening') -or !$py.Contains('self.camera.opening_should_jump(approach_yaw, 0.465)') -or !$py.Contains('self.travel_keys_with_plan(')) {
     throw 'Python camera client/Engine is missing an OpeningLedge query method or full Java camera path connection.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
 
+$engineHelper = @'
+    def travel_keys_with_plan(self, yaw_deg, sample):
+        self.travel_keys(yaw_deg)
+        plan = self.camera.last_motion_plan
+        if not plan or len(plan) < 9:
+            return
+        early_coast, coast_delay, late_coast, brake_ticks, cap_last, landing_ticks, strafe_sign, start_sample, entry_wait = plan
+        relative = max(0, int(sample) - int(start_sample))
+        physics_tick = 1 + relative // 400
+        if brake_ticks > 0 and physics_tick <= brake_ticks:
+            self.press("forward", False)
+            self.press("back", True)
+            self.press("left", strafe_sign > 0)
+            self.press("right", strafe_sign < 0)
+            return
+        if ((coast_delay < physics_tick <= coast_delay + early_coast)
+                or (late_coast > 0 and physics_tick > landing_ticks - late_coast)):
+            self.press("forward", False)
+            self.press("back", False)
+            self.press("left", False)
+            self.press("right", False)
+
+'@
+if (!$py.Contains('    def travel_keys_with_plan(self, yaw_deg, sample):')) {
+    $pickMarker = '    def pick(self, first):'
+    if (!$py.Contains($pickMarker)) { throw 'Engine key helper insertion point missing.' }
+    $py = $py.Replace($pickMarker, $engineHelper + $pickMarker)
+}
 $readmePath = Join-Path $SourceRoot 'README-AR.txt'
 $readme = [IO.File]::ReadAllText($readmePath) -replace "\r\n", $nl
 $oldPortNote = 'النقل يخص طبقة التحكم الفعلية بالكاميرا وإيقاف مدخل الماوس المتعارض. لم أنقل مخطط المود الكامل مثل TurnPath وBridgeAim وقرارات التصويب المعتمدة على هندسة العالم؛ منحنيات وتوقيتات برنامج Bridge تبقى كما هي.'
