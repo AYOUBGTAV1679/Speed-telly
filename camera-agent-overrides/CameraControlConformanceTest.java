@@ -450,10 +450,18 @@ public final class CameraControlConformanceTest {
                 1.0,false,.015,.01,0.0,false,3.0,false,0.0);
         BridgeAimPlanner.Vec3[] expiredApproach=shallowPlan.predictEntryInputs(
                 0L,0,25.0f,1,false,true,399L,-1L,-1L);
-        float expiredYaw=shallowPlan.poseAt(400L)[0];
-        double baseAngle=Math.toRadians(expiredYaw);
+        TurnPath expiredEntryPath=new TurnPath();
+        expiredEntryPath.begin(0L,3*TurnPath.SAMPLES_PER_TICK,25.0f,0.0f,45.0f,0.0f);
+        expiredEntryPath.usePlacementStroke(1.0,false);
+        expiredEntryPath.setRhythm(.015);
+        expiredEntryPath.setTimeBias(.01);
+        float expiredYaw=expiredEntryPath.yawAt(400L);
+        double naturalAngle=Math.abs(expiredYaw-25.0f);
+        int naturalSector=Math.max(0,(int)Math.round(naturalAngle/45.0));
+        double expectedMagnitude=naturalSector<2?.02548:.0196;
+        double naturalInputAngle=Math.toRadians(expiredYaw+naturalSector*45.0);
         assertNear("side-air sector expires after sideAirEnd",(float)expiredApproach[0].x,
-                (float)(-Math.sin(baseAngle)*.02548),.001f);
+                (float)(-Math.sin(naturalInputAngle)*expectedMagnitude),.001f);
     }
 
     private static void testSpeedFinishWindowAndTrajectory() {
