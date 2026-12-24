@@ -431,10 +431,18 @@ public final class CameraControlConformanceTest {
 
         BridgeAimPlanner.Vec3[] timedApproach=plan.predictEntryInputs(
                 0L,0,25.0f,1,false,true,1200L,400L,800L);
-        double expectedSide=Math.toRadians(plan.poseAt(400L)[0]+90.0);
+        // predictEntryInputs builds its own three-tick placement TurnPath from
+        // the live yaw. Compare against that exact source path, not the camera
+        // placement path used by poseAt(), which has a different stroke window.
+        TurnPath entryPath=new TurnPath();
+        entryPath.begin(0L,3*TurnPath.SAMPLES_PER_TICK,25.0f,0.0f,-165.0f,0.0f);
+        entryPath.usePlacementStroke(1.0,false);
+        entryPath.setRhythm(.015);
+        entryPath.setTimeBias(.01);
+        double expectedSide=Math.toRadians(entryPath.yawAt(400L)+90.0);
         assertNear("approachSideTick forces sector two",(float)timedApproach[0].x,
                 (float)(-Math.sin(expectedSide)*.0196),.001f);
-        double expectedBack=Math.toRadians(plan.poseAt(800L)[0]+180.0);
+        double expectedBack=Math.toRadians(entryPath.yawAt(800L)+180.0);
         assertNear("approachBackTick forces sector four",(float)timedApproach[1].x,
                 (float)(-Math.sin(expectedBack)*.0196),.001f);
         CameraPathPlan shallowPlan=new CameraPathPlan(80000,
