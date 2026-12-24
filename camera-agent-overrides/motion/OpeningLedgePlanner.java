@@ -26,6 +26,8 @@ public final class OpeningLedgePlanner {
     public interface SurfaceProbe {
         /** Return the collision support under this point, constrained by the prior surface and maxStep. */
         Surface supportAt(Vec3 point,Surface previous,double maxStep);
+        /** Is the neighboring block cell replaceable from this outward face? */
+        default boolean faceOpen(Block block,int outwardX,int outwardZ) { return true; }
     }
     public static final class LocalBox {
         public final double minX,minY,minZ,maxX,maxY,maxZ;
@@ -91,7 +93,7 @@ public final class OpeningLedgePlanner {
         Surface last=new Surface(footing,player.y);
         for(double distance=.25;distance<=10.0001;distance+=.25) {
             Surface next=probe.supportAt(origin.add(direction.multiply(distance)),last,1.001);
-            if(next==null)return along(last.block, direction);
+            if(next==null)return along(last.block, origin, direction, probe);
             last=next;
         }
         return null;
@@ -181,10 +183,20 @@ public final class OpeningLedgePlanner {
         return distanceToEdge<1.0;
     }
 
-    private static Runway along(Block start,Vec3 direction) {
-        // OpeningLedge.along() follows the cardinal component of the approach.
-        int dx=Math.abs(direction.x)>Math.abs(direction.z)?(direction.x>0?1:-1):0;
-        int dz=dx==0?(direction.z>0?1:-1):0;
+    private static Runway along(Block start,Vec3 player,Vec3 direction,SurfaceProbe probe) {
+        // Match OpeningLedge.along(): choose the first block edge crossed by
+        // the approach ray, not merely the dominant direction component.
+        double tx=Math.abs(direction.x)<1e-6?Double.POSITIVE_INFINITY
+                :(start.x+(direction.x>0?1:0)-player.x)/direction.x;
+        double tz=Math.abs(direction.z)<1e-6?Double.POSITIVE_INFINITY
+                :(start.z+(direction.z>0?1:0)-player.z)/direction.z;
+        int sx=direction.x>0?1:-1, sz=direction.z>0?1:-1;
+        int dx=tx<tz?sx:0, dz=tx<tz?0:sz;
+        int otherX=tx<tz?0:sx, otherZ=tx<tz?sz:0;
+        double otherDot=direction.x*otherX+direction.z*otherZ;
+        if(!probe.faceOpen(start,dx,dz)&&otherDot>.7&&probe.faceOpen(start,otherX,otherZ)) {
+            dx=otherX;dz=otherZ;
+        }
         return new Runway(start,dx,dz);
     }
     private static Vec3 rotation(float pitch,float yaw) {
