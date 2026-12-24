@@ -12,7 +12,7 @@ Copy-Item $aimAdapterSource (Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/B
 $motionSource = Join-Path $PSScriptRoot 'motion'
 $motionTarget = Join-Path $SourceRoot 'agent-src/dev/ayoub/replay/motion'
 New-Item -ItemType Directory -Path $motionTarget -Force | Out-Null
-foreach ($name in @('AimRandom.java','BridgeCycle.java','BridgeAimPlanner.java','ClickCadence.java','FlatLine.java','SpeedPitch.java','TurnKeys.java','TurnPath.java')) {
+foreach ($name in @('AimRandom.java','BridgeCycle.java','BridgeAimPlanner.java','ClickCadence.java','FlatLine.java','OpeningLedgePlanner.java','SpeedFinishPlanner.java','SpeedPitch.java','TurnKeys.java','TurnPath.java')) {
     $source = Join-Path $motionSource $name
     if (!(Test-Path $source)) { throw "Missing Speed Telly camera core: $source" }
     Copy-Item $source (Join-Path $motionTarget $name) -Force
