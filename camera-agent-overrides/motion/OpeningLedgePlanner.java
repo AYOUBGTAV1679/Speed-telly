@@ -472,6 +472,80 @@ public final class OpeningLedgePlanner {
         return n==0?new Vec3(0,0,0):v.multiply(1/n);
     }
     private static boolean finite(double v){return !Double.isNaN(v)&&!Double.isInfinite(v);}
+    /** Port of OpeningLedge.runwayContinues(), including its cardinal side-overhang check. */
+    public static boolean runwayContinues(Surface footing,Vec3 rear,float laneYaw,SurfaceProbe probe) {
+        if(footing==null||footing.block==null||rear==null||probe==null||!finite(laneYaw))return false;
+        if(probe.supportAt(rear,footing,.601)!=null)return true;
+        double cardinal=Math.rint(laneYaw/90.0)*90.0;
+        if(Math.abs(wrap(laneYaw-cardinal))>.01)return false;
+        double normalized=((cardinal%360.0)+360.0)%360.0;
+        boolean alongX=Math.abs(normalized-90.0)<.01||Math.abs(normalized-270.0)<.01;
+        double cross=alongX?rear.z:rear.x;
+        int cell=alongX?footing.block.z:footing.block.x;
+        if(cross>=cell&&cross<cell+1)return false;
+        double inside=clamp(cross,cell+.001,cell+.999);
+        Vec3 supportedRear=alongX?new Vec3(rear.x,rear.y,inside):new Vec3(inside,rear.y,rear.z);
+        return probe.supportAt(supportedRear,footing,.601)!=null;
+    }
+
+    /**
+     * Port of OpeningLedge.atTakeoff(). The runtime supplies true block-shape
+     * flags because partial blocks alter seam handoff eligibility.
+     */
+    public static Runway atTakeoff(Block footing,PlayerState player,Runway runwayEnd,
+                                   boolean footingPartial,boolean runwayPartial,SurfaceProbe probe) {
+        if(footing==null||player==null||player.position==null||player.velocity==null
+                ||player.bounds==null||probe==null)return runwayEnd;
+        Vec3 heading=rotation(0,player.yaw);
+        if(runwayEnd!=null&&sameBlock(footing,runwayEnd.ledge)
+                &&probe.faceOpen(footing,runwayEnd.outwardX,runwayEnd.outwardZ))return runwayEnd;
+        Runway actual=along(footing,player.position,heading,probe);
+        if(runwayEnd==null||actual.outwardX!=runwayEnd.outwardX
+                ||actual.outwardZ!=runwayEnd.outwardZ)return actual;
+        boolean crossX=actual.outwardZ!=0;
+        int offset=crossX?runwayEnd.ledge.x-footing.x:runwayEnd.ledge.z-footing.z;
+        boolean sameOther=crossX
+                ? runwayEnd.ledge.z==footing.z&&runwayEnd.ledge.y==footing.y
+                : runwayEnd.ledge.x==footing.x&&runwayEnd.ledge.y==footing.y;
+        if(Math.abs(offset)!=1||!sameOther||footingPartial||runwayPartial
+                ||!probe.faceOpen(runwayEnd.ledge,runwayEnd.outwardX,runwayEnd.outwardZ))return actual;
+        double edge=crossX?Math.max(footing.x,runwayEnd.ledge.x):Math.max(footing.z,runwayEnd.ledge.z);
+        double min=crossX?player.bounds.minX:player.bounds.minZ;
+        double max=crossX?player.bounds.maxX:player.bounds.maxZ;
+        if(min>=edge||max<=edge)return actual;
+        double lateral=crossX?player.velocity.x:player.velocity.z;
+        double headingCross=crossX?heading.x:heading.z;
+        return lateral*offset>0&&headingCross*offset>=0?runwayEnd:actual;
+    }
+
+    private static boolean sameBlock(Block a,Block b) {
+        return a.x==b.x&&a.y==b.y&&a.z==b.z;
+    }
+
+    /**
+     * Port of OpeningLedge.canApproach(): preview the three source run-up
+     * eye positions and accept only a collision-shape/raycast-valid exposed face.
+     */
+    public static boolean canApproach(Runway runway,Vec3 eye,float approachYaw,LocalBox[] shape,
+                                      double reach,Raycaster raycaster,PlacementValidator validator) {
+        if(runway==null||runway.ledge==null||eye==null||shape==null||shape.length==0
+                ||!finite(approachYaw)||!finite(reach)||reach<=0||raycaster==null||validator==null)return false;
+        Vec3 forward=rotation(0,approachYaw);
+        Vec3 normal=unit(new Vec3(runway.outwardX,0,runway.outwardZ));
+        double along=forward.dot(normal);
+        if(along<=0)return false;
+        Vec3 center=new Vec3(runway.ledge.x+.5,runway.ledge.y+.5,runway.ledge.z+.5);
+        double toFace=center.subtract(eye).dot(normal)+.5;
+        double[] distances={2.25,2.75,1.75};
+        for(double run:distances) {
+            Vec3 point=eye.add(forward.multiply((toFace+run)/along));
+            Vec3 previewEye=new Vec3(point.x,runway.ledge.y+3.35,point.z);
+            if(findAngles(runway.ledge,runway.outwardX,runway.outwardZ,shape,previewEye,
+                    approachYaw-180.0f,reach,.5,false,raycaster,validator)!=null)return true;
+        }
+        return false;
+    }
+
     private static int floor(double value){int i=(int)value;return value<i?i-1:i;}
     private static double clamp(double v,double min,double max){return Math.max(min,Math.min(max,v));}
 }
