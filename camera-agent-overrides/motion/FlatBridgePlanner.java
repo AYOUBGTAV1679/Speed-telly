@@ -91,6 +91,52 @@ public final class FlatBridgePlanner {
         return best;
     }
 
+    /** Port of FlatBridge.wouldOvershoot(), including the chained-row landing cost. */
+    public static boolean wouldOvershoot(Vec eye,Vec velocity,Vec outward,Vec back,
+            Vec targetBlockCenter,int ticks,double target,double playerWidth,boolean consecutive) {
+        if(eye==null||velocity==null||outward==null||back==null||targetBlockCenter==null
+                ||ticks<1||ticks>40||!finite(playerWidth)||playerWidth<=0)return true;
+        Vec along=outward.normalize(),position=eye,beforeLanding=eye;
+        for(int t=ticks;t>0;t--){
+            if(t==1)beforeLanding=position;
+            boolean sprint=finite(target)?t>7:t>4||t==1;
+            double acceleration=sprint?.02548:.0196;
+            Vec step=velocity.subtract(back.multiply(acceleration));
+            position=position.add(step);
+            velocity=step.multiply(AIR_DRAG);
+        }
+        Vec front=targetBlockCenter.add(along.multiply(.5));
+        double powered=position.subtract(front).dot(along);
+        double safeOverhang=playerWidth/2.0-.07;
+        if(!finite(target))return powered>safeOverhang;
+        double margin=.013-Math.min(.007,Math.max(0,target-.545));
+        double overlapLimit=playerWidth*.5-margin;
+        if(consecutive){
+            double preceding=beforeLanding.subtract(front).dot(along);
+            if(target>=.465&&ticks<=4&&powered<=target+.018
+                    &&preceding<=overlapLimit-.008)return false;
+            double best=landingCost(powered,preceding,target,overlapLimit);
+            boolean releaseNow=false;
+            for(int remaining=2;remaining<=ticks;remaining++){
+                double input=remaining>7?.02548:.0196;
+                double loss=input*(1-Math.pow(AIR_DRAG,remaining))/(1-AIR_DRAG);
+                double previousLoss=remaining==1?0:(loss-input)/AIR_DRAG;
+                double cost=landingCost(powered-loss,preceding-previousLoss,target,overlapLimit)
+                        +(remaining>7?.025:.001)+(remaining==2?.014:0);
+                if(cost<best){best=cost;releaseNow=remaining==ticks;}
+            }
+            return releaseNow;
+        }
+        if(beforeLanding.subtract(front).dot(along)>overlapLimit)return true;
+        double coastDistance=.02548*(1-Math.pow(AIR_DRAG,ticks))/(1-AIR_DRAG);
+        return powered-target>.5*coastDistance;
+    }
+
+    private static double landingCost(double atTouchdown,double beforeTouchdown,
+            double target,double limit) {
+        return Math.abs(atTouchdown-target)+16*Math.max(0,beforeTouchdown-limit);
+    }
+
     private static Vec rotate45(Vec v,int side) {
         double c=Math.sqrt(.5),s=side*c;
         return new Vec(v.x*c-v.z*s,0,v.x*s+v.z*c);
