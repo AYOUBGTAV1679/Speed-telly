@@ -72,6 +72,7 @@ public final class BridgeAimRuntimeAdapter {
                                                   final float yaw, final float currentPitch,
                                                   String patternName, int index, int leadTicks,
                                                   float movementYaw, int recoveryRise, boolean capLast) {
+        if (patternName != null && "OPENING".equalsIgnoreCase(patternName)) return currentPitch;
         if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)
                 || !finite(movementYaw)) return currentPitch;
         final BridgeAimPlanner.Pattern pattern = parsePattern(patternName);
