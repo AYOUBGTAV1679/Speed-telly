@@ -219,6 +219,7 @@ public final class BridgeAimRuntimeAdapter {
             final List<OpeningLedgePlanner.LocalBox> shape = collisionShape(world, player, launchFace);
             if (shape.isEmpty()) return null;
             final double reach = interactionRange(minecraft, player);
+            final Object[] lastRawHit = new Object[1];
             OpeningLedgePlanner.Angles aim = OpeningLedgePlanner.findAngles(
                     new OpeningLedgePlanner.Block(launchFace.x, launchFace.y, launchFace.z),
                     launchFace.sx, launchFace.sz, shape.toArray(new OpeningLedgePlanner.LocalBox[shape.size()]),
@@ -230,6 +231,7 @@ public final class BridgeAimRuntimeAdapter {
                                 Object raw = worldRayTrace(world,
                                         new BridgeAimPlanner.Vec3(start.x, start.y, start.z),
                                         new BridgeAimPlanner.Vec3(end.x, end.y, end.z));
+                                lastRawHit[0] = raw;
                                 BridgeAimPlanner.Face face = faceFromHit(raw);
                                 Object hitVector = readField(raw, new String[]{"hitVec", "field_72307_f"});
                                 if (hitVector == null) hitVector = invokeNoArgs(raw, new String[]{"getHitVec"});
@@ -241,7 +243,7 @@ public final class BridgeAimRuntimeAdapter {
                         }
                     }, new OpeningLedgePlanner.PlacementValidator() {
                         @Override public boolean canPlace(OpeningLedgePlanner.Hit hit, boolean requestedLive) {
-                            try { return canPlaceOpening(world, player, hit, requestedLive); }
+                            try { return canPlaceOpening(world, player, hit, lastRawHit[0], requestedLive, reach); }
                             catch (Throwable ignored) { return false; }
                         }
                     });
@@ -357,12 +359,11 @@ public final class BridgeAimRuntimeAdapter {
     }
 
     private static boolean canPlaceOpening(Object world, Object player,
-                                           OpeningLedgePlanner.Hit hit, boolean live) throws Exception {
+                                           OpeningLedgePlanner.Hit hit, Object rawHit,
+                                           boolean live, double reach) throws Exception {
         Object stack = invokeNoArgs(player, new String[]{"getHeldItem", "func_70694_bm"});
         Object item = invokeNoArgs(stack, new String[]{"getItem", "func_77973_b"});
-        if (item == null || !isItemBlock(item.getClass())) return false;
-        Object rawHit = playerRayTrace(player, interactionRange(readMinecraft(player), player));
-        if (rawHit == null) return false;
+        if (item == null || rawHit == null) return false;
         Object clickedPos = invokeNoArgs(rawHit, new String[]{"getBlockPos", "func_178782_a"});
         if (clickedPos == null) clickedPos = readField(rawHit, new String[]{"blockPos", "field_178783_e"});
         Object side = readField(rawHit, new String[]{"sideHit", "field_178784_b"});
@@ -378,7 +379,7 @@ public final class BridgeAimRuntimeAdapter {
                 for (Method method:c.getDeclaredMethods()) {
                     Class<?>[] p=method.getParameterTypes();
                     if(p.length==2 && p[0].isInstance(world) && p[1].isInstance(clickedPos)
-                            && (method.getName().equals("isReplaceable") || method.getName().equals("func_149688_o")
+                            && (method.getName().equals("isReplaceable") || method.getName().equals("func_176200_f")
                                 || method.getName().equals("a"))) {
                         try {method.setAccessible(true);Object value=method.invoke(block,world,clickedPos);
                             if(value instanceof Boolean)replaceable=((Boolean)value).booleanValue();}catch(Throwable ignored){}
@@ -406,25 +407,13 @@ public final class BridgeAimRuntimeAdapter {
                 Class<?>[] p=method.getParameterTypes();
                 if(p.length==5 && p[0].isInstance(world)&&p[1].isInstance(clickedPos)
                         && p[2].isInstance(side)&&p[3].isInstance(player)&&p[4].isInstance(stack)
-                        && (method.getName().equals("canPlaceBlockOnSide")||method.getName().equals("func_150936_a")
-                            || method.getName().equals("a"))) {
+                        && method.getReturnType()==boolean.class) {
                     try {method.setAccessible(true);Object value=method.invoke(item,world,clickedPos,side,player,stack);
                         if(value instanceof Boolean)return ((Boolean)value).booleanValue();}catch(Throwable ignored){}
                 }
             }
         }
         return false;
-    }
-
-    private static boolean isItemBlock(Class<?> type) {
-        for(Class<?> c=type;c!=null;c=c.getSuperclass())
-            if("ItemBlock".equals(c.getSimpleName())||"net.minecraft.item.ItemBlock".equals(c.getName()))return true;
-        return false;
-    }
-
-    private static Object readMinecraft(Object player) {
-        try { return invokeNoArgs(player, new String[]{"getMinecraft"}); }
-        catch (Throwable ignored) { return null; }
     }
 
     /** Apply the original OpeningLedge lateral-drift correction to the in-game camera yaw. */
