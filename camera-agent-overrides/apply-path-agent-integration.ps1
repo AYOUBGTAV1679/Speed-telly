@@ -333,7 +333,7 @@ $py = $py.Replace('            self.set_camera(yaw_at(t), pit_at(t))', '        
 $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '            self.travel_keys(camera_yaw - self.camera_base_yaw)')
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind == "opening" else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)')
-if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('opening_mode=(kind == "opening")')) {
+if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):') -or !$py.Contains('    def opening_setup_input(self):') -or !$py.Contains('    def opening_should_jump(self, approach_yaw, flat_target=0.465):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)') -or !$py.Contains('opening_mode=(kind == "opening")')) {
     throw 'Python camera client/Engine is missing an OpeningLedge query method or full Java camera path connection.'
 }
 [IO.File]::WriteAllText($pyPath, $py, [Text.UTF8Encoding]::new($false))
