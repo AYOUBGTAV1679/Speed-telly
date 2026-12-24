@@ -220,6 +220,8 @@ public final class CameraControlConformanceTest {
             throw new AssertionError("OpeningLedge runtime must query collision boxes and validate its exact ray hit.");
         assertNear("OpeningLedge runtime yaw", aim[0], 0, .001);
         assertFinite("OpeningLedge runtime pitch", aim[1]);
+        if (!(aim[1] < 0.0f))
+            throw new AssertionError("OpeningLedge must raise the camera above the collision hit point before the opener stroke.");
         BridgeAimRuntimeAdapter.reset();
     }
 
