@@ -1015,7 +1015,7 @@ public final class BridgeAimRuntimeAdapter {
         return new long[]{cachedClassicSearch.earlyCoast,cachedClassicSearch.coastDelay,
                 cachedClassicSearch.lateCoast,cachedClassicSearch.brake,
                 cachedClassicSearch.look.capLast?1:0,cachedClassicSearch.landingTicks,
-                cachedClassicSearch.strafeSign,cachedPlanFrameSample};
+                cachedClassicSearch.strafeSign,cachedPlanFrameSample,cachedClassicSearch.entryWaitTicks};
     }
 
     private static SpeedFinishPlanner.Trajectory captureTrajectory(Object player, float movementYaw,
