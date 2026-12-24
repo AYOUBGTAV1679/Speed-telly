@@ -374,14 +374,14 @@ public final class CameraControlConformanceTest {
         if (inputs.length != 5)
             throw new AssertionError("SpeedFinish turning inputs must include three entry ticks plus wait ticks.");
         for (int i=0;i<inputs.length;i++) {
-            assertFinite("turning input X "+i,inputs[i].x);
-            assertFinite("turning input Z "+i,inputs[i].z);
+            assertFinite("turning input X "+i,(float)inputs[i].x);
+            assertFinite("turning input Z "+i,(float)inputs[i].z);
         }
         double firstMagnitude=Math.sqrt(inputs[0].x*inputs[0].x+inputs[0].z*inputs[0].z);
-        assertNear("source sprint-entry movement magnitude",firstMagnitude,.02548,.0005);
+        assertNear("source sprint-entry movement magnitude",(float)firstMagnitude,.02548f,.0005f);
         BridgeAimPlanner.Vec3[] noSprint = plan.predictEntryInputs(0L,0,25.0f,1,false,false);
         double noSprintMagnitude=Math.sqrt(noSprint[0].x*noSprint[0].x+noSprint[0].z*noSprint[0].z);
-        assertNear("source non-sprint entry movement magnitude",noSprintMagnitude,.0196,.0005);
+        assertNear("source non-sprint entry movement magnitude",(float)noSprintMagnitude,.0196f,.0005f);
     }
 
     private static void testSpeedFinishWindowAndTrajectory() {
