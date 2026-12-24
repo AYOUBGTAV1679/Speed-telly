@@ -127,6 +127,18 @@ public final class BridgeAimRuntimeAdapter {
                                                   String patternName, int index, int leadTicks,
                                                   float movementYaw, int recoveryRise, boolean capLast,
                                                   double frameTick) {
+        return adjustPitch(minecraft,player,yaw,currentPitch,patternName,index,leadTicks,
+                movementYaw,recoveryRise,capLast,frameTick,false,false,Double.NaN,4,false);
+    }
+
+    /** Full SpeedFinish state supplied by the playback controller when available. */
+    public static synchronized float adjustPitch(final Object minecraft, final Object player,
+                                                  final float yaw, final float currentPitch,
+                                                  String patternName, int index, int leadTicks,
+                                                  float movementYaw, int recoveryRise, boolean capLast,
+                                                  double frameTick, boolean recoveringFromFour,
+                                                  boolean fiveRecovery, double lastLandingEdge,
+                                                  int entryTicks, boolean fourthBlock) {
         if (patternName != null && "OPENING".equalsIgnoreCase(patternName)) return currentPitch;
         if (minecraft == null || player == null || !finite(yaw) || !finite(currentPitch)
                 || !finite(movementYaw)) return currentPitch;
@@ -170,8 +182,8 @@ public final class BridgeAimRuntimeAdapter {
                 if (cachedTrajectory == null || cachedPlanIndex < 0) {
                     cachedTrajectory = captureTrajectory(player, movementYaw, currentPitch, reach, launchFace);
                     if (cachedTrajectory != null) {
-                        cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory, 4, false);
-                        cachedRecoveryPlan = SpeedFinishPlanner.planRecovery(cachedTrajectory, false, false, Double.NaN);
+                        cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory, Math.max(0, Math.min(8, entryTicks)), fourthBlock);
+                        cachedRecoveryPlan = SpeedFinishPlanner.planRecovery(cachedTrajectory, recoveringFromFour, fiveRecovery, lastLandingEdge);
                         cachedPlanFrameTick = frameTick;
                     }
                     cachedPlanIndex = index;
