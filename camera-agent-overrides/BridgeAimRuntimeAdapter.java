@@ -23,6 +23,7 @@ public final class BridgeAimRuntimeAdapter {
     private static boolean launchCaptureAttempted;
     private static SpeedFinishPlanner.Trajectory cachedTrajectory;
     private static SpeedFinishPlanner.ClassicPlan cachedClassicPlan;
+    private static SpeedFinishPlanner.ClassicSearchResult cachedClassicSearch;
     private static SpeedFinishPlanner.RecoveryPlan cachedRecoveryPlan;
     private static int cachedPlanIndex = -1;
     private static double cachedPlanFrameTick;
@@ -38,6 +39,7 @@ public final class BridgeAimRuntimeAdapter {
         launchCaptureAttempted = false;
         cachedTrajectory = null;
         cachedClassicPlan = null;
+        cachedClassicSearch = null;
         cachedRecoveryPlan = null;
         cachedPlanIndex = -1;
         cachedPlanFrameTick = 0.0;
@@ -168,6 +170,7 @@ public final class BridgeAimRuntimeAdapter {
         if (pattern != activePattern) {
             cachedTrajectory = null;
             cachedClassicPlan = null;
+            cachedClassicSearch = null;
             cachedRecoveryPlan = null;
             cachedPlanIndex = -1;
             // The original mod keeps one BridgeAim for the full takeoff/placement
@@ -178,6 +181,7 @@ public final class BridgeAimRuntimeAdapter {
         if (index == 0 && previousIndex > 0) {
             cachedTrajectory = null;
             cachedClassicPlan = null;
+            cachedClassicSearch = null;
             cachedRecoveryPlan = null;
             cachedPlanIndex = -1;
         }
@@ -205,26 +209,57 @@ public final class BridgeAimRuntimeAdapter {
                 // actually available. A transient null on the first render must not
                 // permanently disable SpeedFinish for the remainder of the bridge.
                 if (cachedTrajectory == null) {
-                    SpeedFinishPlanner.Trajectory captured =
-                            captureTrajectory(player, movementYaw, currentPitch, reach, launchFace,
-                                    sightFraction, preferredDip, coastTicks, coastDelay,
-                                    lateCoast, brakeTicks, strafeSign, pathPlan, pathSample,
-                                    Math.max(0, Math.min(8, entryTicks) - 3), recoveringFromFour);
-                    if (captured != null) {
-                        cachedTrajectory = captured;
-                        cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory,
-                                Math.max(0, Math.min(8, entryTicks)), fourthBlock);
-                        // Source recoveryClassic() builds a different SpeedFinish
-                        // forecast for each entry=5,4,3 and compares those plans.
+                    final int sourceSign = pathPlan != null
+                            ? (pathPlan.isCenteredPlacement() ? 0 : pathPlan.sourceReturnSign())
+                            : (strafeSign == 0 ? 1 : strafeSign);
+                    final int classicEntry = Math.max(3,Math.min(4,entryTicks));
+                    final boolean recoveryContext = recoveringFromFour
+                            || pattern == BridgeAimPlanner.Pattern.RECOVERY;
+                    if (pattern == BridgeAimPlanner.Pattern.SPEED && pathPlan != null) {
+                        SpeedFinishPlanner.ClassicSearchConfig config =
+                                new SpeedFinishPlanner.ClassicSearchConfig(classicEntry,
+                                        Math.max(0,brakeTicks),8,0,sourceSign,true,
+                                        pathPlan.isCenteredPlacement(),recoveryContext,false,
+                                        false,fourthBlock,0.0,0.0,0.0,0.0);
+                        cachedClassicSearch = SpeedFinishPlanner.planClassic(config,
+                                new SpeedFinishPlanner.TrajectoryFactory() {
+                            @Override public SpeedFinishPlanner.Trajectory create(int waitTicks,
+                                    int candidateCoast,int candidateDelay,int candidateLateCoast,
+                                    int candidateBrake,int candidateSign) {
+                                return captureTrajectory(player,movementYaw,currentPitch,reach,launchFace,
+                                        sightFraction,preferredDip,candidateCoast,candidateDelay,
+                                        candidateLateCoast,candidateBrake,candidateSign,pathPlan,
+                                        pathSample,waitTicks,recoveryContext);
+                            }
+                        });
+                        if (cachedClassicSearch != null) {
+                            cachedTrajectory = cachedClassicSearch.trajectory;
+                            cachedClassicPlan = cachedClassicSearch.look;
+                        }
+                    } else {
+                        SpeedFinishPlanner.Trajectory captured =
+                                captureTrajectory(player,movementYaw,currentPitch,reach,launchFace,
+                                        sightFraction,preferredDip,coastTicks,coastDelay,lateCoast,
+                                        brakeTicks,sourceSign,pathPlan,pathSample,
+                                        Math.max(0,Math.min(8,entryTicks)-3),recoveryContext);
+                        if (captured != null) {
+                            cachedTrajectory = captured;
+                            cachedClassicPlan = SpeedFinishPlanner.classicLook(cachedTrajectory,
+                                    Math.max(0,Math.min(8,entryTicks)),fourthBlock);
+                        }
+                    }
+                    if (cachedTrajectory != null) {
+                        // SprintBridge.recoveryClassic() constructs an independent model
+                        // for every entry=5,4,3 and ranks those different forecasts.
                         SpeedFinishPlanner.Trajectory[] entryTrajectories =
                                 new SpeedFinishPlanner.Trajectory[6];
                         for (int entry = 5; entry >= 3; entry--) {
-                            entryTrajectories[entry] = captureTrajectory(player, movementYaw, currentPitch,
-                                    reach, launchFace, sightFraction, preferredDip, 0, 0, 0, 0,
-                                    strafeSign, pathPlan, pathSample, entry - 3, recoveringFromFour);
+                            entryTrajectories[entry] = captureTrajectory(player,movementYaw,currentPitch,
+                                    reach,launchFace,sightFraction,preferredDip,0,0,0,0,sourceSign,
+                                    pathPlan,pathSample,entry-3,recoveryContext);
                         }
                         cachedRecoveryPlan = SpeedFinishPlanner.planRecovery(entryTrajectories,
-                                recoveringFromFour, fiveRecovery, lastLandingEdge);
+                                recoveryContext,fiveRecovery,lastLandingEdge);
                         cachedPlanFrameTick = frameTick;
                         cachedPlanIndex = index;
                     }
@@ -969,6 +1004,14 @@ public final class BridgeAimRuntimeAdapter {
             openingYawOffsetReady=true;
             return corrected;
         } catch(Throwable ignored) { return laneYaw; }
+    }
+
+    /** Current optimized movement schedule for the Python key controller. */
+    public static synchronized int[] classicMotionPlan() {
+        if (cachedClassicSearch == null) return null;
+        return new int[]{cachedClassicSearch.earlyCoast,cachedClassicSearch.coastDelay,
+                cachedClassicSearch.lateCoast,cachedClassicSearch.brake,
+                cachedClassicSearch.look.capLast?1:0};
     }
 
     private static SpeedFinishPlanner.Trajectory captureTrajectory(Object player, float movementYaw,
