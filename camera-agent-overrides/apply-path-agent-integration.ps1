@@ -498,7 +498,12 @@ $py = $py.Replace('            if "jump" and now >= jump_off: self.press("jump",
                     opening_handoff_ready = True
                 elif handoff == "INVALID":
                     opening_handoff_invalid = True
-                    self.log("OpeningLedge: final takeoff face is not placeable; segment handoff rejected")' )
+                    self.press("forward", False)
+                    self.press("back", False)
+                    self.press("left", False)
+                    self.press("right", False)
+                    self.press("jump", False)
+                    self.log("OpeningLedge: final takeoff face is not placeable; movement keys released")' )
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind in ("opening", "opener4", "opener5") else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
             entry_ticks = 3 if kind == "speed4" else 4
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn, recovering_from_four=False, entry_ticks=entry_ticks, fourth_block=(kind == "speed4"))')
@@ -538,7 +543,7 @@ if (!$py.Contains('    def travel_keys_with_plan(self, yaw_deg, sample):')) {
 $readmePath = Join-Path $SourceRoot 'README-AR.txt'
 $readme = [IO.File]::ReadAllText($readmePath) -replace "\r\n", $nl
 $oldPortNote = 'النقل يخص طبقة التحكم الفعلية بالكاميرا وإيقاف مدخل الماوس المتعارض. لم أنقل مخطط المود الكامل مثل TurnPath وBridgeAim وقرارات التصويب المعتمدة على هندسة العالم؛ منحنيات وتوقيتات برنامج Bridge تبقى كما هي.'
-$newPortNote = 'تم نقل مسار TurnPath وFlatLine وSpeedPitch وBridgeAim إلى Java Agent داخل اللعبة. صار SpeedFinish يبحث تلقائيًا عن بدائل coast/brake ويختار خطة Classic، ثم يعيد توقيت التوقف والفرملة والاتجاه إلى محرك WASD؛ كما يستخدم توقع حركة مستقلًا لنوافذ Recovery 5/4/3. في OpeningLedge صار opener4/opener5 معروفين فعلًا، ويُفحص توقيت القفز ببيانات التصادم الحية، ثم يُطبّق setupAirInput وdescendingInput. أُضيف أيضًا landingSight: إسقاط حركة اللاعب عبر تصادمات 1.8.9 وحساب زاوية الأرض المتوقعة، ثم تشغيل easing الأصلي من SpeedPitch عند أول إطار طيران. كما نُقلت canApproach بمعاينة مواضع العين الثلاثة الأصلية والتحقق من الـraycast وإمكانية وضع البلوك. ما زالت بعض حالات SprintBridge الداخلية غير متاحة من واجهة Windows، ومنها preview.brakeDuration وحالات approachSideTick/approachBackTick وtightRebound handoff وclassicAfterFlat/recoveringAfterFlat، لذلك لا تزال بعض معاملات البحث افتراضية. لم يتم اختبار الحركة داخل Lunar/Minecraft 1.8.9 بعد.'
+$newPortNote = 'تم نقل مسار TurnPath وFlatLine وSpeedPitch وBridgeAim إلى Java Agent داخل اللعبة. صار SpeedFinish يبحث تلقائيًا عن بدائل coast/brake ويختار خطة Classic، ثم يعيد توقيت التوقف والفرملة والاتجاه إلى محرك WASD؛ كما يستخدم توقع حركة مستقلًا لنوافذ Recovery 5/4/3. في OpeningLedge صار opener4/opener5 معروفين فعلًا، ويُفحص توقيت القفز ببيانات التصادم الحية، ثم يُطبّق setupAirInput وdescendingInput. أُضيف أيضًا landingSight: إسقاط حركة اللاعب عبر تصادمات 1.8.9 وحساب زاوية الأرض المتوقعة، ثم تشغيل easing الأصلي من SpeedPitch عند أول إطار طيران. كما نُقلت canApproach بمعاينة مواضع العين الثلاثة الأصلية والتحقق من الـraycast وإمكانية وضع البلوك. وتم الآن توصيل runwayContinues وatTakeoff بدورة Handoff الحية بعد الهبوط: ينتظر التطبيق حتى ينتهي دعم القدم الخلفية، ثم يحل وجه الإقلاع الفعلي، بما في ذلك عبور حافة الصف الجانبي، ويفحص قابلية وضع البلوك قبل اعتماد الوجه الجديد. ما زال shortSlabSetup يحتاج ربط حالته الأصلية بالكامل، كما أن بعض حالات SprintBridge الداخلية غير متاحة من واجهة Windows، ومنها preview.brakeDuration وapproachSideTick/approachBackTick وtightRebound handoff وclassicAfterFlat/recoveringAfterFlat، لذلك لا تزال بعض معاملات البحث افتراضية. لم يتم اختبار الحركة داخل Lunar/Minecraft 1.8.9 بعد.'
 if ($readme.Contains($oldPortNote)) {
     $readme = $readme.Replace($oldPortNote, $newPortNote)
 } elseif (!$readme.Contains('SpeedFinishPlanner مستقل عن Minecraft')) {
