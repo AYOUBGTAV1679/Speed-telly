@@ -25,7 +25,7 @@ if (!$agent.Contains('private static volatile CameraPathPlan cameraPath;')) {
 }
 
 $commands = @'
-        if (p.length == 20 && "SEGMENT".equalsIgnoreCase(p[0])) {
+        if (p.length == 21 && "SEGMENT".equalsIgnoreCase(p[0])) {
             long total = Long.parseLong(p[1]);
             long backStart = Long.parseLong(p[2]);
             long backEnd = Long.parseLong(p[3]);
@@ -45,6 +45,7 @@ $commands = @'
             double flatBend = Double.parseDouble(p[17]);
             boolean speedPitchMode = "1".equals(p[18]);
             double pitchBias = Double.parseDouble(p[19]);
+            boolean openingMode = "1".equals(p[20]);
             if (total < 1 || !finite(baseYaw) || !finite(turn) || !finite(startPitch)
                     || !finite(middlePitch) || !finite(endPitch) || !finite((float)mix)
                     || !finite((float)rhythm) || !finite((float)timeBias) || !finite((float)pitchBow)
@@ -56,12 +57,12 @@ $commands = @'
             // Clear any previous segment immediately. Mark capture as attempted until
             // the Minecraft-thread snapshot runs, so a failed lookup cannot learn a
             // false face after the first camera frame has already moved the player.
-            BridgeAimRuntimeAdapter.begin(aimMinecraft, null, flatMode ? "FLAT" : "SPEED");
+            BridgeAimRuntimeAdapter.begin(aimMinecraft, null, openingMode ? "OPENING" : flatMode ? "FLAT" : "SPEED", baseYaw + turn);
             final CountDownLatch aimCaptured = new CountDownLatch(1);
             schedule(aimMinecraft, new Runnable() {
                 @Override public void run() {
                     try {
-                        BridgeAimRuntimeAdapter.begin(aimMinecraft, getPlayer(aimMinecraft), flatMode ? "FLAT" : "SPEED");
+                        BridgeAimRuntimeAdapter.begin(aimMinecraft, getPlayer(aimMinecraft), openingMode ? "OPENING" : flatMode ? "FLAT" : "SPEED", baseYaw + turn);
                     } catch (Throwable aimError) {
                         lastError = "BridgeAim launch-face capture: " + safe(aimError.getMessage());
                     } finally {
@@ -124,7 +125,8 @@ $commands = @'
                     + (mouseInstallFailed ? " WARN" : " APPLIED");
         }
         if (p.length == 3 && "OPENING_AIM".equalsIgnoreCase(p[0])) {
-            final float backYaw = Float.parseFloat(p[1]);
+            final float requestedBackYaw = Float.parseFloat(p[1]);
+            final float backYaw = requestedBackYaw;
             final double preferredHeight = Double.parseDouble(p[2]);
             if (!finite(backYaw) || !finite((float)preferredHeight)) return "ERR invalid-opening-aim";
             final Object mc = requireMinecraft();
@@ -137,7 +139,8 @@ $commands = @'
                 @Override public void run() {
                     try {
                         installControlledMouse(mc);
-                        float[] aim = BridgeAimRuntimeAdapter.openingAim(mc, getPlayer(mc), backYaw,
+                        float correctedBackYaw = BridgeAimRuntimeAdapter.adjustOpeningYaw(getPlayer(mc), backYaw);
+                        float[] aim = BridgeAimRuntimeAdapter.openingAim(mc, getPlayer(mc), correctedBackYaw,
                                 Math.max(0.01, Math.min(0.99, preferredHeight)), false);
                         if (aim != null) {
                             applyLook(mc, aim[0], aim[1]);
@@ -180,12 +183,14 @@ $newMethods = @'
     def begin_segment(self, total_samples, back_start, back_end, forward_start, forward_end,
                       base_yaw, turn, start_pitch, middle_pitch, end_pitch, mix=1.0,
                       centered=False, rhythm=0.0, time_bias=0.0, pitch_bow=0.0,
-                      flat_mode=False, flat_bend=3.0, speed_pitch_mode=False, pitch_bias=0.0):
+                      flat_mode=False, flat_bend=3.0, speed_pitch_mode=False, pitch_bias=0.0,
+                      opening_mode=False):
         values = (
             int(total_samples), int(back_start), int(back_end), int(forward_start), int(forward_end),
             float(base_yaw), float(turn), float(start_pitch), float(middle_pitch), float(end_pitch),
             float(mix), 1 if centered else 0, float(rhythm), float(time_bias), float(pitch_bow),
-            1 if flat_mode else 0, float(flat_bend), 1 if speed_pitch_mode else 0, float(pitch_bias)
+            1 if flat_mode else 0, float(flat_bend), 1 if speed_pitch_mode else 0, float(pitch_bias),
+            1 if opening_mode else 0
         )
         command = "SEGMENT " + " ".join(str(v) for v in values)
         response = self.command(command)
@@ -237,7 +242,8 @@ $newMotion = @'
                                   rhythm=rng.uniform(-.025, .025), time_bias=0.0,
                                   pitch_bow=0.0, flat_mode=(kind == "flat"),
                                   flat_bend=rng.uniform(2.0, 5.0),
-                                  speed_pitch_mode=(kind != "flat"), pitch_bias=0.0)
+                                  speed_pitch_mode=(kind != "flat"), pitch_bias=0.0,
+                                  opening_mode=(kind == "opening"))
         jump_off = t0 + rng.uniform(.055, .085)
         if jump: self.press("jump", True)
 '@
