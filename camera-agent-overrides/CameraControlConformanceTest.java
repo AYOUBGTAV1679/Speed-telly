@@ -417,6 +417,24 @@ public final class CameraControlConformanceTest {
         SpeedFinishPlanner.ClassicPlan classic = SpeedFinishPlanner.classicLook(trajectory, 0, false);
         if (classic == null || !Float.isFinite(classic.pitch) || classic.dip < 0)
             throw new AssertionError("SpeedFinish must select a usable classic sight plan from valid predicted windows.");
+        SpeedFinishPlanner.ClassicSearchConfig searchConfig =
+                new SpeedFinishPlanner.ClassicSearchConfig(0,0,4,0,1,false,false,
+                        false,false,false,false,0,0,0,0);
+        SpeedFinishPlanner.ClassicSearchResult searched = SpeedFinishPlanner.planClassic(
+                searchConfig,new SpeedFinishPlanner.TrajectoryFactory() {
+                    @Override public SpeedFinishPlanner.Trajectory create(int waitTicks,
+                            int coastTicks,int coastDelay,int lateCoast,int brakeTicks,int strafeSign) {
+                        if (waitTicks != 0 || coastTicks < 0 || coastDelay < 0
+                                || lateCoast < 0 || brakeTicks < 0 || strafeSign < -1 || strafeSign > 1)
+                            throw new AssertionError("Classic search supplied an invalid movement candidate.");
+                        return trajectory;
+                    }
+                });
+        if (searched == null || searched.look == null || !Float.isFinite(searched.look.pitch))
+            throw new AssertionError("SpeedFinish must rank the complete coast/brake candidate set.");
+        if (searched.earlyCoast < 0 || searched.coastDelay < 0
+                || searched.lateCoast < 0 || searched.brake < 0)
+            throw new AssertionError("Classic search must return the selected original movement schedule.");
         SpeedFinishPlanner.RecoveryPlan recovery = SpeedFinishPlanner.planRecovery(
                 trajectory, false, false, Double.NaN);
         if (recovery == null || recovery.ticks.length != 5 || recovery.pitch.length != 5)
