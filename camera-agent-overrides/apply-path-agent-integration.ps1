@@ -124,11 +124,12 @@ $commands = @'
             return "POSE " + String.format(java.util.Locale.ROOT, "%.6f %.6f", appliedYaw.get().floatValue(), pitch)
                     + (mouseInstallFailed ? " WARN" : " APPLIED");
         }
-        if (p.length == 3 && "OPENING_AIM".equalsIgnoreCase(p[0])) {
+        if (p.length == 4 && "OPENING_AIM".equalsIgnoreCase(p[0])) {
             final float requestedBackYaw = Float.parseFloat(p[1]);
             final float backYaw = requestedBackYaw;
             final double preferredHeight = Double.parseDouble(p[2]);
-            if (!finite(backYaw) || !finite((float)preferredHeight)) return "ERR invalid-opening-aim";
+            final double openingLift = Double.parseDouble(p[3]);
+            if (!finite(backYaw) || !finite((float)preferredHeight) || !finite((float)openingLift)) return "ERR invalid-opening-aim";
             final Object mc = requireMinecraft();
             final AtomicReference<float[]> result = new AtomicReference<float[]>();
             final AtomicReference<String> failure = new AtomicReference<String>();
@@ -141,7 +142,8 @@ $commands = @'
                         installControlledMouse(mc);
                         float correctedBackYaw = BridgeAimRuntimeAdapter.adjustOpeningYaw(getPlayer(mc), backYaw);
                         float[] aim = BridgeAimRuntimeAdapter.openingAim(mc, getPlayer(mc), correctedBackYaw,
-                                Math.max(0.01, Math.min(0.99, preferredHeight)), false);
+                                Math.max(0.01, Math.min(0.99, preferredHeight)),
+                                Math.max(0.1, Math.min(3.0, openingLift)), false);
                         if (aim != null) {
                             applyLook(mc, aim[0], aim[1]);
                             result.set(aim);
@@ -212,8 +214,8 @@ $newMethods = @'
             return yaw, pitch
         raise RuntimeError("Camera Agent frame: " + response)
 
-    def opening_aim(self, back_yaw, preferred_height=0.5):
-        command = "OPENING_AIM %.6f %.6f" % (float(back_yaw), float(preferred_height))
+    def opening_aim(self, back_yaw, preferred_height=0.5, opening_lift=1.5):
+        command = "OPENING_AIM %.6f %.6f %.6f" % (float(back_yaw), float(preferred_height), float(opening_lift))
         response = self.command(command)
         parts = response.split()
         if len(parts) >= 3 and parts[0] == "POSE":
@@ -262,7 +264,7 @@ $py = $py.Replace('            self.travel_keys(yaw_at(max(0.0, t - lag)))', '  
 $py = $py.Replace('            self.set_camera(yaw_at(dur), pit_at(dur))', '            aim_mode = "OPENING" if kind == "opening" else "RECOVERY" if kind == "recovery" else "FLAT" if kind == "flat" else "SPEED"
             self.camera.frame(total_samples, aim_mode, clicks, 0, self.camera_base_yaw + turn)
             if kind == "opening":
-                self.camera.opening_aim(self.camera_base_yaw + turn, 0.5)')
+                self.camera.opening_aim(self.camera_base_yaw + turn, 0.5, 1.5)')
 if (!$py.Contains('    def opening_aim(self, back_yaw, preferred_height=0.5):') -or !$py.Contains('self.camera.begin_segment(') -or !$py.Contains('self.camera.frame(int(round(t * 8000.0)), aim_mode, clicks, lead_ticks, self.camera_base_yaw + turn)') -or !$py.Contains('self.camera.opening_aim(')) {
     throw 'Python camera client/Engine is missing the OpeningLedge command or full Java camera path connection.'
 }
