@@ -47,6 +47,26 @@ public final class SpeedFinishPlanner {
             this.preferredDip=clamp(preferredDip,0,12);
             this.incomingPitch=incomingPitch;
         }
+        public boolean hasLandingFooting() {
+            if (touchdown == 0) return true;
+            BridgeAimPlanner.Face cap = speedFace(this, 3);
+            Aabb body = bodies[touchdown - 1];
+            double overlapX = Math.min(body.maxX, cap.destinationX()+1)
+                    - Math.max(body.minX, cap.destinationX());
+            double overlapZ = Math.min(body.maxZ, cap.destinationZ()+1)
+                    - Math.max(body.minZ, cap.destinationZ());
+            return overlapX > .018 && overlapZ > .018;
+        }
+        public double landingAdvance() {
+            Aabb body = bodies[touchdown];
+            double cx=(body.minX+body.maxX)*.5, cz=(body.minZ+body.maxZ)*.5;
+            return (cx-(ledge.x+.5))*heading.x+(cz-(ledge.z+.5))*heading.z;
+        }
+        public double forwardSpeedAtLanding() {
+            if (touchdown == 0) return 0;
+            BridgeAimPlanner.Vec3 delta=eyes[touchdown].subtract(eyes[touchdown-1]);
+            return (delta.x*heading.x+delta.z*heading.z)*.91;
+        }
     }
 
     public static final class Window {
@@ -195,6 +215,42 @@ public final class SpeedFinishPlanner {
         return best;
     }
 
+    /**
+     * Source-equivalent recoveryClassic() search: test entry windows 5, 4 and 3,
+     * decide whether the touchdown is a quick rebound, then rank the actual
+     * recovery strokes by the original landing/turnout cost.
+     */
+    public static RecoveryPlan planRecovery(Trajectory t,boolean recoveringFromFour,
+                                             boolean fiveRecovery,double lastLandingEdge) {
+        if (t == null) return null;
+        RecoveryPlan best = null;
+        double lowestCost = Double.POSITIVE_INFINITY;
+        for (int entry = 5; entry >= 3; entry--) {
+            double nextEdge = t.landingAdvance() - 3.5;
+            double minimumEdge = Math.max(-.59,
+                    finite(lastLandingEdge) ? lastLandingEdge + (fiveRecovery ? -.045 : .02) : -.59);
+            boolean quick = recoveringFromFour && t.hasLandingFooting() && nextEdge > minimumEdge;
+            RecoveryPlan stroke = recovery(t, entry, quick, fiveRecovery);
+            if (stroke == null || quick && stroke.turnoutTick > t.touchdown) continue;
+            double cost;
+            if (quick && fiveRecovery) {
+                cost = openerCost(stroke,t.touchdown,t.incomingPitch) + .35*Math.abs(entry-4)
+                        - 12*t.landingAdvance() - 16*t.forwardSpeedAtLanding();
+            } else if (quick) {
+                cost = recoveryCost(stroke,t.touchdown,t.incomingPitch) + .85*(5-entry)
+                        - 2*t.landingAdvance() - 8*t.forwardSpeedAtLanding();
+            } else {
+                cost = stroke.peakDip() + .12*Math.abs(stroke.pitch[0]-t.incomingPitch)
+                        + .3*(5-entry) + (recoveringFromFour ? 14 : 0);
+            }
+            if (cost < lowestCost) {
+                lowestCost = cost;
+                best = stroke;
+            }
+        }
+        return best;
+    }
+
     public static ClassicPlan classicLook(Trajectory t,int entryTicks,boolean fourthBlock) {
         ClassicPlan look=classicLook(t,entryTicks,false,false,fourthBlock);
         if(entryTicks==0||look!=null&&look.dipUntil==entryTicks+4)return look;
@@ -232,16 +288,18 @@ public final class SpeedFinishPlanner {
                 if(windows[4][end]==null)continue;
                 for(int fourth=end-1;fourth>=first+3;fourth--) {
                     if(windows[3][fourth]==null)continue;
-                    ClassicPlan plan=fitFirstThree(t,windows,first,fourth,end,capLast,entryTicks==0);
+                    ClassicPlan plan=fitFirstThree(t,windows,first,fourth,end,capLast,entryTicks==0,entryTicks>0);
                     if(plan!=null)return plan;
                 }
             }
         return null;
     }
 
-    private static ClassicPlan fitFirstThree(Trajectory t,Window[][] w,int first,int fourth,int end,boolean capLast,boolean allowEarlyDip) {
+    private static ClassicPlan fitFirstThree(Trajectory t,Window[][] w,int first,int fourth,int end,
+                                             boolean capLast,boolean allowEarlyDip,boolean exactFirstContact) {
         Window pen=w[3][fourth],last=w[4][end]; ClassicPlan best=null,gradual=null; float marginBest=0;
-        for(int a=first;a<=first;a++) {
+        int lastFirst=exactFirstContact?first:fourth-3;
+        for(int a=first;a<=lastFirst;a++) {
             Window one=w[0][a]; if(one==null)continue;
             for(int b=a+1;b<fourth-1;b++) {
                 Window two=w[1][b]; if(two==null)continue;
