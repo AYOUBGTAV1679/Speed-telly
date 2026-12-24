@@ -20,6 +20,16 @@ public final class CameraPathPlan {
             float baseYaw,float turn,float startPitch,float middlePitch,float endPitch,
             double mix,boolean centered,double rhythm,double timeBias,double pitchBow,
             boolean flatLineMode,double flatBend,boolean speedPitchMode,double pitchBias) {
+        this(totalSamples,backStart,backEnd,forwardStart,forwardEnd,baseYaw,turn,startPitch,middlePitch,endPitch,
+                mix,centered,rhythm,timeBias,pitchBow,flatLineMode,flatBend,speedPitchMode,pitchBias,
+                false,.65,0,0);
+    }
+
+    public CameraPathPlan(long totalSamples,long backStart,long backEnd,long forwardStart,long forwardEnd,
+            float baseYaw,float turn,float startPitch,float middlePitch,float endPitch,
+            double mix,boolean centered,double rhythm,double timeBias,double pitchBow,
+            boolean flatLineMode,double flatBend,boolean speedPitchMode,double pitchBias,
+            boolean openingMode,double flatSweepPeak,double openingCornerRadius,double openingEntryRate) {
         this.totalSamples=Math.max(1L,totalSamples);
         this.backStart=clamp(backStart,0,this.totalSamples);
         this.backEnd=clamp(backEnd,this.backStart+1,this.totalSamples);
@@ -30,7 +40,9 @@ public final class CameraPathPlan {
         this.useFlatLine=flatLineMode;this.useSpeedPitch=speedPitchMode;
         int backDuration=(int)Math.max(1L,this.backEnd-this.backStart);
         back.begin(this.backStart,backDuration,baseYaw,this.startPitch,baseYaw+turn,this.middlePitch,0.0,.65,pitchBow);
-        back.usePlacementStroke(mix,centered);back.setRhythm(rhythm);back.setTimeBias(timeBias);
+        if(flatLineMode) back.useSweepSpeed(openingMode ? flatSweepPeak + .23 : flatSweepPeak);
+        else back.usePlacementStroke(mix,centered);
+        back.setRhythm(rhythm);back.setTimeBias(timeBias);
         int forwardDuration=(int)Math.max(1L,this.forwardEnd-this.forwardStart);
         if(flatLineMode){
             FlatLine.Arc arc=new FlatLine.Arc(baseYaw,this.startPitch,baseYaw+turn,flatBend,false);
@@ -63,7 +75,8 @@ public final class CameraPathPlan {
         if(sample<backStart)return new float[]{baseYaw,startPitch};
         if(sample<=backEnd){
             float p=useSpeedPitch?backPitch.at(sample):(useFlatLine?flatLine.pitch(sample):back.pitchAt(sample));
-            float y=useFlatLine?flatLine.yaw(p):back.yawAt(sample);
+            if(openingMode) p=back.openingCornerPitch(sample,p,openingCornerRadius,openingEntryRate);
+            float y=openingMode?back.yawAt(sample):(useFlatLine?flatLine.yaw(p):back.yawAt(sample));
             return new float[]{y,clampPitch(p)};
         }
         if(sample<forwardStart)return new float[]{baseYaw+turn,middlePitch};
