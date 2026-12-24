@@ -361,6 +361,35 @@ public final class OpeningLedgePlanner {
         return best;
     }
 
+    /**
+     * Port of OpeningLedge.descendingInput(): choose the first horizontal air
+     * input for a descending setup jump, retaining the landing footprint.
+     */
+    public static int descendingInput(int ticks,double edge,double speed,double target,
+                                      double support,boolean sprinting) {
+        if(ticks<2)return 1;
+        double requested=finite(target)?Math.max(.465,target):.465;
+        double best=Double.POSITIVE_INFINITY;
+        int bestFirst=1;
+        for(int back=0;back<=Math.min(6,ticks-2);back++) {
+            double cost=considerSetupInputs(ticks,edge,speed,requested,support,sprinting,back,-1,0,-1,0);
+            if(cost<best){best=cost;bestFirst=back>0?-1:1;}
+            for(int first=back;first<ticks-1;first++) {
+                for(int firstKey=-1;firstKey<=0;firstKey++) {
+                    cost=considerSetupInputs(ticks,edge,speed,requested,support,sprinting,back,first,firstKey,-1,0);
+                    if(cost<best){best=cost;bestFirst=back>0?-1:first==0?firstKey:1;}
+                    for(int second=first+1;second<ticks-1;second++) {
+                        cost=considerSetupInputs(ticks,edge,speed,requested,support,sprinting,back,first,firstKey,second,-1);
+                        if(cost<best){best=cost;bestFirst=back>0?-1:first==0?firstKey:1;}
+                        cost=considerSetupInputs(ticks,edge,speed,requested,support,sprinting,back,first,firstKey,second,0);
+                        if(cost<best){best=cost;bestFirst=back>0?-1:first==0?firstKey:1;}
+                    }
+                }
+            }
+        }
+        return bestFirst;
+    }
+
     /** Predict whether the opening approach has reached the jump boundary. */
     public static boolean shouldJumpByDistance(double distanceToEdge) {
         return distanceToEdge<1.0;
