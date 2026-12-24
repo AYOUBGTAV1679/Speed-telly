@@ -6,6 +6,7 @@ import dev.ayoub.replay.motion.SpeedPitch;
 import dev.ayoub.replay.motion.TurnPath;
 import dev.ayoub.replay.motion.SpeedFinishPlanner;
 import dev.ayoub.replay.motion.OpeningLedgePlanner;
+import dev.ayoub.replay.motion.FlatBridgePlanner;
 import java.lang.reflect.Method;
 
 /** JVM-level tests of the source-port camera primitives and camera write equation. */
@@ -55,8 +56,8 @@ public final class CameraControlConformanceTest {
         if (FlatBridgePlanner.ticksToFloor(5.0,0.0,4.0) < 1
                 || FlatBridgePlanner.ticksToFloor(5.0,-.1,4.0) > 20)
             throw new AssertionError("FlatBridge floor prediction returned an invalid tick count.");
-        if (!FlatBridgePlanner.canReachFive(.950,4.5)
-                || FlatBridgePlanner.canReachFive(.949,4.5))
+        if (!FlatBridgePlanner.canReachFive(4.950,4.5)
+                || FlatBridgePlanner.canReachFive(4.949,4.5))
             throw new AssertionError("FlatBridge five-block reach threshold must remain inclusive at .450.");
         FlatBridgePlanner.Vec outward=new FlatBridgePlanner.Vec(0,0,1);
         FlatBridgePlanner.Vec position=new FlatBridgePlanner.Vec(.5,0,-.2);
