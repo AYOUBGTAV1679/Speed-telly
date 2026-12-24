@@ -12,7 +12,8 @@ public final class CameraPathPlan {
     private final SpeedPitch backPitch = new SpeedPitch();
     private final SpeedPitch forwardPitch = new SpeedPitch();
     private final FlatLine flatLine;
-    private final boolean useFlatLine, useSpeedPitch;
+    private final boolean useFlatLine, useSpeedPitch, openingMode;
+    private final double openingCornerRadius, openingEntryRate;
     private final long backStart, backEnd, forwardStart, forwardEnd, totalSamples;
     private final float baseYaw, turn, startPitch, middlePitch, endPitch;
 
@@ -38,6 +39,9 @@ public final class CameraPathPlan {
         this.baseYaw=baseYaw;this.turn=turn;
         this.startPitch=clampPitch(startPitch);this.middlePitch=clampPitch(middlePitch);this.endPitch=clampPitch(endPitch);
         this.useFlatLine=flatLineMode;this.useSpeedPitch=speedPitchMode;
+        this.openingMode=openingMode;
+        this.openingCornerRadius=Math.max(0,openingCornerRadius);
+        this.openingEntryRate=Math.max(0,openingEntryRate);
         int backDuration=(int)Math.max(1L,this.backEnd-this.backStart);
         back.begin(this.backStart,backDuration,baseYaw,this.startPitch,baseYaw+turn,this.middlePitch,0.0,.65,pitchBow);
         if(flatLineMode) back.useSweepSpeed(openingMode ? flatSweepPeak + .23 : flatSweepPeak);
