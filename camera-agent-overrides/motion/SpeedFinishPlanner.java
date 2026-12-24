@@ -262,6 +262,139 @@ public final class SpeedFinishPlanner {
         return best;
     }
 
+    public interface TrajectoryFactory {
+        Trajectory create(int waitTicks,int coastTicks,int coastDelay,int lateCoast,
+                          int brakeTicks,int strafeSign);
+    }
+
+    /** Inputs which SprintBridge.planClassic() receives from its active bridge state. */
+    public static final class ClassicSearchConfig {
+        public final int entryTicks,oldBrake,lastInput,delayedCoasts,strafeSign;
+        public final boolean ordinarySpeed,centeredClassic,recoveringFromFour,
+                buildingLandingMomentum,classicAfterFlat,fourthBlock;
+        public final double landingInset,landingReach,speedClickOffset,edgeTravelOffset;
+        public ClassicSearchConfig(int entryTicks,int oldBrake,int lastInput,int delayedCoasts,
+                int strafeSign,boolean ordinarySpeed,boolean centeredClassic,
+                boolean recoveringFromFour,boolean buildingLandingMomentum,
+                boolean classicAfterFlat,boolean fourthBlock,double landingInset,
+                double landingReach,double speedClickOffset,double edgeTravelOffset) {
+            this.entryTicks=Math.max(0,Math.min(8,entryTicks));
+            this.oldBrake=Math.max(0,Math.min(8,oldBrake));
+            this.lastInput=Math.max(0,Math.min(12,lastInput));
+            this.delayedCoasts=Math.max(0,Math.min(8,delayedCoasts));
+            this.strafeSign=Math.max(-1,Math.min(1,strafeSign));
+            this.ordinarySpeed=ordinarySpeed;this.centeredClassic=centeredClassic;
+            this.recoveringFromFour=recoveringFromFour;
+            this.buildingLandingMomentum=buildingLandingMomentum;
+            this.classicAfterFlat=classicAfterFlat;this.fourthBlock=fourthBlock;
+            this.landingInset=finite(landingInset)?landingInset:0;
+            this.landingReach=finite(landingReach)?Math.max(0,landingReach):0;
+            this.speedClickOffset=finite(speedClickOffset)?speedClickOffset:0;
+            this.edgeTravelOffset=finite(edgeTravelOffset)?edgeTravelOffset:0;
+        }
+    }
+
+    public static final class ClassicSearchResult {
+        public final Trajectory trajectory;
+        public final ClassicPlan look;
+        public final int earlyCoast,coastDelay,lateCoast,brake,landingTicks;
+        public final double launchReserve,sideCost,landingAdvance,landingSpeed,cost;
+        ClassicSearchResult(Trajectory trajectory,ClassicPlan look,int earlyCoast,int coastDelay,
+                int lateCoast,int brake,int landingTicks,double launchReserve,double sideCost,
+                double landingAdvance,double landingSpeed,double cost) {
+            this.trajectory=trajectory;this.look=look;this.earlyCoast=earlyCoast;
+            this.coastDelay=coastDelay;this.lateCoast=lateCoast;this.brake=brake;
+            this.landingTicks=landingTicks;this.launchReserve=launchReserve;this.sideCost=sideCost;
+            this.landingAdvance=landingAdvance;this.landingSpeed=landingSpeed;this.cost=cost;
+        }
+    }
+
+    /**
+     * Port of SprintBridge.planClassic(): enumerate brake/coast windows, fit the
+     * source five-contact sight, fall back to the delayed entry forecast, and
+     * rank each candidate by landing reach, retained speed and side exit.
+     */
+    public static ClassicSearchResult planClassic(ClassicSearchConfig config,TrajectoryFactory factory) {
+        if(config==null||factory==null)return null;
+        final int entryTicks=config.ordinarySpeed?config.entryTicks:0;
+        final int lastInput=config.ordinarySpeed&&!config.buildingLandingMomentum?config.lastInput:Math.min(4,config.lastInput);
+        final int delayedCoasts=config.classicAfterFlat&&config.landingReach>0
+                ?Math.max(config.delayedCoasts,entryTicks-2):config.delayedCoasts;
+        ClassicSearchResult best=null;double bestError=Double.POSITIVE_INFINITY;
+        for(int input=-config.oldBrake;input<=lastInput+delayedCoasts;input++) {
+            int coastDelay=Math.max(0,input-lastInput);
+            int brake=Math.max(0,-input);
+            int earlyCoast=coastDelay>0?1:input<=4?Math.max(0,input):(input-5)/2;
+            int lateCoast=coastDelay>0||input<=4?0:1+(input-5)%2;
+            Trajectory model=factory.create(Math.max(0,entryTicks-3),earlyCoast,coastDelay,
+                    lateCoast,brake,config.strafeSign);
+            if(model==null)continue;
+            ClassicPlan look=classicLook(model,entryTicks,config.fourthBlock);
+            double timingCost=0;
+            if(look==null&&config.ordinarySpeed&&entryTicks>0) {
+                Trajectory delayed=factory.create(2,earlyCoast,coastDelay,lateCoast,brake,config.strafeSign);
+                if(delayed!=null) {
+                    look=classicLook(delayed,5,config.fourthBlock);
+                    if(look!=null){model=delayed;timingCost=5-config.speedClickOffset;}
+                }
+            }
+            if(look==null)continue;
+            if(config.centeredClassic&&lateCoast>0
+                    &&look.dipUntil>model.touchdown-lateCoast)continue;
+            double advance=model.landingAdvance(),speed=model.forwardSpeedAtLanding();
+            double launchMargin=advance-3.5-config.landingInset+4*(speed-.255);
+            double sideCost=config.ordinarySpeed?sideExitCost(model,config.strafeSign,config.centeredClassic):0;
+            double error=timingCost;
+            if(config.landingReach>0&&!model.hasLandingFooting())error+=40;
+            if(config.ordinarySpeed) {
+                error+=classicLandingError(model,advance,launchMargin,speed,config)
+                        +sideCost+.002*(earlyCoast+lateCoast);
+                error+=10*Math.max(0,.245-speed);
+                if(config.recoveringFromFour) {
+                    double target=.27;
+                    error+=12*Math.max(0,3.5+Math.min(target,.5)-advance)
+                            +15*Math.max(0,.27-speed);
+                }
+                if(config.buildingLandingMomentum)
+                    error+=4*Math.max(0,.14-launchMargin)
+                            +(config.classicAfterFlat&&config.landingReach==0?8:.012)*earlyCoast;
+                error+=.75*Math.max(0,look.dipUntil-(model.touchdown-1));
+            } else error+=Math.abs(advance-3.58)+.012*earlyCoast;
+            if(error<bestError) {
+                bestError=error;
+                best=new ClassicSearchResult(model,look,earlyCoast,coastDelay,lateCoast,brake,
+                        model.touchdown,launchMargin,sideCost,advance,speed,error);
+            }
+        }
+        return best;
+    }
+
+    private static double classicLandingError(Trajectory t,double advance,double launchReserve,
+                                                double landingSpeed,ClassicSearchConfig config) {
+        double target=3.5-config.landingInset-.003;
+        Aabb body=t.bodies[t.touchdown];
+        double width=Math.min(body.maxX-body.minX,body.maxZ-body.minZ);
+        double limit=3.5+.5*width-.018+config.landingReach;
+        double carryPenalty=config.classicAfterFlat&&config.edgeTravelOffset>0
+                ?11.2*Math.max(0,.264-landingSpeed):0;
+        return carryPenalty+Math.abs(advance-target)+6*Math.max(0,advance-limit)
+                +4*Math.max(0,-.10-launchReserve);
+    }
+
+    private static double sideExitCost(Trajectory t,int sign,boolean centered) {
+        BridgeAimPlanner.Vec3 row=new BridgeAimPlanner.Vec3(t.ledge.sx,0,t.ledge.sz);
+        BridgeAimPlanner.Vec3 side=new BridgeAimPlanner.Vec3(-row.z*sign,0,row.x*sign);
+        Aabb body=t.bodies[t.touchdown];
+        BridgeAimPlanner.Vec3 relative=new BridgeAimPlanner.Vec3(
+                (body.minX+body.maxX)*.5-(t.ledge.x+.5),0,
+                (body.minZ+body.maxZ)*.5-(t.ledge.z+.5));
+        double velocity=t.touchdown==0?0:
+                t.eyes[t.touchdown].subtract(t.eyes[t.touchdown-1]).dot(side)*.91;
+        double exit=relative.dot(side)+3*velocity;
+        if(centered)return .12*Math.abs(exit)+2*Math.max(0,Math.abs(exit)-.25);
+        return 3*Math.max(0,-.20-exit)+3*Math.max(0,exit-.62);
+    }
+
     public static ClassicPlan classicLook(Trajectory t,int entryTicks,boolean fourthBlock) {
         ClassicPlan look=classicLook(t,entryTicks,false,false,fourthBlock);
         if(entryTicks==0||look!=null&&look.dipUntil==entryTicks+4)return look;
