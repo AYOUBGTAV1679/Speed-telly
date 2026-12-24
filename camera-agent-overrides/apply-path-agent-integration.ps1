@@ -159,6 +159,36 @@ $commands = @'
             return aim == null ? "NO_AIM" : "POSE " + String.format(java.util.Locale.ROOT,
                     "%.6f %.6f", aim[0], aim[1]);
         }
+        if (p.length == 1 && "OPENING_SETUP".equalsIgnoreCase(p[0])) {
+            final Object mc = requireMinecraft();
+            final AtomicReference<Integer> result = new AtomicReference<Integer>(Integer.valueOf(0));
+            final CountDownLatch completed = new CountDownLatch(1);
+            schedule(mc, new Runnable() {
+                @Override public void run() {
+                    try { result.set(Integer.valueOf(BridgeAimRuntimeAdapter.openingSetupAirInput(getPlayer(mc)))); }
+                    finally { completed.countDown(); }
+                }
+            });
+            if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
+            return "INPUT " + result.get().intValue();
+        }
+        if (p.length == 3 && "OPENING_DECISION".equalsIgnoreCase(p[0])) {
+            final float approachYaw = Float.parseFloat(p[1]);
+            final double flatTarget = Double.parseDouble(p[2]);
+            if (!finite(approachYaw) || !finite((float)flatTarget)) return "ERR invalid-opening-decision";
+            final Object mc = requireMinecraft();
+            final AtomicReference<Boolean> result = new AtomicReference<Boolean>(Boolean.TRUE);
+            final CountDownLatch completed = new CountDownLatch(1);
+            schedule(mc, new Runnable() {
+                @Override public void run() {
+                    try { result.set(Boolean.valueOf(BridgeAimRuntimeAdapter.openingShouldJumpNow(
+                            mc,getPlayer(mc),approachYaw,flatTarget))); }
+                    finally { completed.countDown(); }
+                }
+            });
+            if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
+            return result.get().booleanValue() ? "JUMP" : "WAIT";
+        }
         if (p.length == 1 && "CLEAR_PATH".equalsIgnoreCase(p[0])) {
             cameraPath = null;
             BridgeAimRuntimeAdapter.reset();
@@ -223,6 +253,21 @@ $newMethods = @'
         if response == "NO_AIM":
             return None
         raise RuntimeError("Camera Agent opening aim: " + response)
+
+    def opening_setup_input(self):
+        response = self.command("OPENING_SETUP")
+        parts = response.split()
+        if len(parts) == 2 and parts[0] == "INPUT":
+            return int(parts[1])
+        raise RuntimeError("Camera Agent opening setup input: " + response)
+
+    def opening_should_jump(self, approach_yaw, flat_target=0.465):
+        response = self.command("OPENING_DECISION %.6f %.6f" % (float(approach_yaw), float(flat_target)))
+        if response == "JUMP":
+            return True
+        if response == "WAIT":
+            return False
+        raise RuntimeError("Camera Agent opening jump decision: " + response)
 '@
 if (!$py.Contains('    def begin_segment(')) {
     $lookAt = $py.IndexOf('    def look(self, yaw, pitch):')
