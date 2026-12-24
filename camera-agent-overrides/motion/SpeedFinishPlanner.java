@@ -223,9 +223,20 @@ public final class SpeedFinishPlanner {
     public static RecoveryPlan planRecovery(Trajectory t,boolean recoveringFromFour,
                                              boolean fiveRecovery,double lastLandingEdge) {
         if (t == null) return null;
+        Trajectory[] byEntry=new Trajectory[6];
+        byEntry[3]=t; byEntry[4]=t; byEntry[5]=t;
+        return planRecovery(byEntry,recoveringFromFour,fiveRecovery,lastLandingEdge);
+    }
+
+    /** Each candidate entry uses its own predictEntryInputs(waitTicks) trajectory. */
+    public static RecoveryPlan planRecovery(Trajectory[] byEntry,boolean recoveringFromFour,
+                                             boolean fiveRecovery,double lastLandingEdge) {
+        if (byEntry == null) return null;
         RecoveryPlan best = null;
         double lowestCost = Double.POSITIVE_INFINITY;
         for (int entry = 5; entry >= 3; entry--) {
+            Trajectory t = entry < byEntry.length ? byEntry[entry] : null;
+            if (t == null) continue;
             double nextEdge = t.landingAdvance() - 3.5;
             double minimumEdge = Math.max(-.59,
                     finite(lastLandingEdge) ? lastLandingEdge + (fiveRecovery ? -.045 : .02) : -.59);
