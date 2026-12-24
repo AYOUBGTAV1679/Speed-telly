@@ -1,15 +1,13 @@
 package dev.sprintbridge.core;
 
 /**
- * Adapts physical mouse movement to the same sampled angular path used by
- * Speed Telly's automated camera strokes. The result is returned as virtual
- * MouseHelper deltas so vanilla still applies sensitivity, pitch limits,
- * smooth-camera handling, and its normal camera update order.
+ * Shapes manual mouse deltas with the same sampled TurnPath curve used by
+ * Speed Telly's automated camera strokes. Vanilla still applies the returned
+ * deltas through its normal MouseHelper/player camera pipeline.
  */
 public final class MouseLookPath {
     private final TurnPath path = new TurnPath();
     private long sample;
-    private long lastNanos;
     private boolean initialized;
     private float targetYaw;
     private float targetPitch;
@@ -18,21 +16,15 @@ public final class MouseLookPath {
 
     public int[] transform(float currentYaw, float currentPitch,
                            int rawDeltaX, int rawDeltaY,
-                           float mouseSensitivity, boolean invertMouse,
-                           long nowNanos) {
+                           float mouseSensitivity, boolean invertMouse) {
         if (!initialized) {
             initialized = true;
-            sample = 0;
-            lastNanos = nowNanos;
             targetYaw = currentYaw;
             targetPitch = currentPitch;
+            sample = 0;
         }
 
-        long elapsedNanos = Math.max(1L, nowNanos - lastNanos);
-        long elapsedSamples = Math.max(1L, Math.min(4000L, elapsedNanos / 125000L));
-        sample += elapsedSamples;
-        lastNanos = nowNanos;
-
+        sample++;
         float sensitivity = mouseSensitivity * 0.6F + 0.2F;
         float sensitivityScale = sensitivity * sensitivity * sensitivity * 8.0F;
         double degreesPerMouseUnit = sensitivityScale * 0.15;
@@ -42,12 +34,10 @@ public final class MouseLookPath {
             double pitchDelta = -rawDeltaY * degreesPerMouseUnit * (invertMouse ? -1.0 : 1.0);
             targetPitch = clamp((float)(targetPitch + pitchDelta), -90.0F, 90.0F);
 
-            int duration = (int)Math.max(1L, Math.min(4000L, elapsedSamples * 2L));
-            long start = sample - elapsedSamples;
-            double incomingYawSpeed = Math.abs(rawDeltaX * degreesPerMouseUnit)
-                    / Math.max(1L, elapsedSamples);
-            path.begin(start, duration, currentYaw, currentPitch,
-                    targetYaw, targetPitch, incomingYawSpeed, 0.65, 0.0);
+            // A three-input-sample stroke eases each new mouse impulse while
+            // allowing the path to finish naturally when the mouse stops.
+            path.begin(sample - 1, 3, currentYaw, currentPitch,
+                    targetYaw, targetPitch, 0.0, 0.65, 0.0);
             path.useEvenSpeed(0.20);
         }
 
@@ -75,14 +65,12 @@ public final class MouseLookPath {
         double requestedY = (currentPitch - nextPitch) / (scale * verticalSign) + remainderY;
         int outputY = (int)Math.round(requestedY);
         remainderY = requestedY - outputY;
-
         return new int[] { outputX, outputY };
     }
 
     public void reset() {
         path.clear();
         sample = 0;
-        lastNanos = 0;
         initialized = false;
         targetYaw = 0;
         targetPitch = 0;
