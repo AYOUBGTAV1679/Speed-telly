@@ -166,6 +166,7 @@ $commands = @'
             schedule(mc, new Runnable() {
                 @Override public void run() {
                     try { result.set(Integer.valueOf(BridgeAimRuntimeAdapter.openingSetupAirInput(getPlayer(mc)))); }
+                    catch (Throwable ignored) { }
                     finally { completed.countDown(); }
                 }
             });
@@ -183,6 +184,7 @@ $commands = @'
                 @Override public void run() {
                     try { result.set(Boolean.valueOf(BridgeAimRuntimeAdapter.openingShouldJumpNow(
                             mc,getPlayer(mc),approachYaw,flatTarget))); }
+                    catch (Throwable ignored) { }
                     finally { completed.countDown(); }
                 }
             });
