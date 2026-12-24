@@ -131,6 +131,7 @@ $commands = @'
             final boolean fourthBlock = p.length == 13 && "1".equals(p[12]);
             final Object mc = requireMinecraft();
             final AtomicReference<Float> appliedYaw = new AtomicReference<Float>(Float.valueOf(pathYaw));
+            final AtomicReference<Float> appliedPitch = new AtomicReference<Float>(Float.valueOf(pitch));
             lastCameraCommandNanos = System.nanoTime();
             cameraOwned = true;
             final CountDownLatch completed = new CountDownLatch(1);
@@ -150,7 +151,10 @@ $commands = @'
                         appliedYaw.set(Float.valueOf(yaw));
                         applyLook(mc, yaw, pitch);
                         float aimedPitch = BridgeAimRuntimeAdapter.adjustPitch(mc, getPlayer(mc), yaw, pitch, aimPattern, aimIndex, aimLeadTicks, movementYaw, recoveryRise, capLast, sample / 400.0, recoveringFromFour, fiveRecovery, lastLandingEdge, entryTicks, fourthBlock);
-                        if (finite(aimedPitch) && Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
+                        if (finite(aimedPitch)) {
+                            appliedPitch.set(Float.valueOf(aimedPitch));
+                            if (Math.abs(aimedPitch - pitch) > 0.001f) applyLook(mc, yaw, aimedPitch);
+                        }
                         if (!mouseInstallFailed) lastError = "";
                     } catch (Throwable error) {
                         String message = error.getClass().getSimpleName() + ": " + safe(error.getMessage());
@@ -161,7 +165,7 @@ $commands = @'
             });
             if (!completed.await(1200L, TimeUnit.MILLISECONDS)) return "ERR main-thread-timeout";
             if (failure.get() != null) return "ERR " + safe(failure.get());
-            return "POSE " + String.format(java.util.Locale.ROOT, "%.6f %.6f", appliedYaw.get().floatValue(), pitch)
+            return "POSE " + String.format(java.util.Locale.ROOT, "%.6f %.6f", appliedYaw.get().floatValue(), appliedPitch.get().floatValue())
                     + (mouseInstallFailed ? " WARN" : " APPLIED");
         }
         if (p.length == 4 && "OPENING_AIM".equalsIgnoreCase(p[0])) {
