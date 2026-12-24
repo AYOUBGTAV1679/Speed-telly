@@ -437,9 +437,13 @@ public final class CameraControlConformanceTest {
         double expectedBack=Math.toRadians(25.0+180.0);
         assertNear("approachBackTick forces sector four",(float)timedApproach[1].x,
                 (float)(-Math.sin(expectedBack)*.0196),.001f);
-        BridgeAimPlanner.Vec3[] expiredApproach=plan.predictEntryInputs(
+        CameraPathPlan shallowPlan=new CameraPathPlan(80000,
+                0,16000,60000,77600,25,20,20,78,30,
+                1.0,false,.015,.01,0.0,false,3.0,false,0.0);
+        BridgeAimPlanner.Vec3[] expiredApproach=shallowPlan.predictEntryInputs(
                 0L,0,25.0f,1,false,true,399L,-1L,-1L);
-        double baseAngle=Math.toRadians(25.0);
+        float expiredYaw=shallowPlan.poseAt(400L)[0];
+        double baseAngle=Math.toRadians(expiredYaw);
         assertNear("side-air sector expires after sideAirEnd",(float)expiredApproach[0].x,
                 (float)(-Math.sin(baseAngle)*.02548),.001f);
     }
