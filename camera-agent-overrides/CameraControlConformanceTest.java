@@ -561,6 +561,35 @@ public final class CameraControlConformanceTest {
         if(resolved.outwardZ!=1||resolved.outwardX!=0)
             throw new AssertionError("At-takeoff must retain the planned runway face when still supported.");
 
+        // At a two-row seam, preserve the planned row only while the player's
+        // bounding box overlaps the seam and its lateral velocity enters it.
+        OpeningLedgePlanner.Runway adjacent=new OpeningLedgePlanner.Runway(
+                new OpeningLedgePlanner.Block(1,4,0),0,1);
+        OpeningLedgePlanner.PlayerState enteringSeam=new OpeningLedgePlanner.PlayerState(
+                new OpeningLedgePlanner.Vec3(.95,5.0,.5),
+                new OpeningLedgePlanner.Vec3(.12,0,.1),
+                new OpeningLedgePlanner.Aabb(.7,5,.2,1.3,6.8,.8),
+                0.0f,.6,.6,.1,0,true);
+        OpeningLedgePlanner.Runway kept=OpeningLedgePlanner.atTakeoff(
+                ledge,enteringSeam,adjacent,false,false,probe);
+        if(kept.ledge.x!=1)
+            throw new AssertionError("At-takeoff must keep the planned adjacent row during a supported seam crossing.");
+
+        OpeningLedgePlanner.PlayerState leavingSeam=new OpeningLedgePlanner.PlayerState(
+                new OpeningLedgePlanner.Vec3(.95,5.0,.5),
+                new OpeningLedgePlanner.Vec3(-.12,0,.1),
+                new OpeningLedgePlanner.Aabb(.7,5,.2,1.3,6.8,.8),
+                0.0f,.6,.6,.1,0,true);
+        OpeningLedgePlanner.Runway rejected=OpeningLedgePlanner.atTakeoff(
+                ledge,leavingSeam,adjacent,false,false,probe);
+        if(rejected.ledge.x!=0)
+            throw new AssertionError("At-takeoff must reject the adjacent row when lateral momentum leaves the seam.");
+
+        OpeningLedgePlanner.Runway partialRejected=OpeningLedgePlanner.atTakeoff(
+                ledge,enteringSeam,adjacent,true,false,probe);
+        if(partialRejected.ledge.x!=0)
+            throw new AssertionError("Partial blocks must disable the full-block seam handoff.");
+
         final BridgeAimPlanner.Face face=new BridgeAimPlanner.Face(0,4,0,0,0,1);
         boolean can=OpeningLedgePlanner.canApproach(runway,
                 new OpeningLedgePlanner.Vec3(.5,6.62,-3.0),0.0f,
