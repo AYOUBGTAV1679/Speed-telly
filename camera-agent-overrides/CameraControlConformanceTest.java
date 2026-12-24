@@ -26,6 +26,7 @@ public final class CameraControlConformanceTest {
     public static void main(String[] args) throws Exception {
         testLookEquationAndHeadSynchronization();
         testTurnPathAndComposedSegment();
+        testPredictEntryInputs();
         testFlatLineAndSpeedPitchModes();
         testOpeningCornerPitchCurve();
         testBridgeAimCandidateRay();
@@ -363,6 +364,26 @@ public final class CameraControlConformanceTest {
         BridgeAimRuntimeAdapter.reset();
     }
 
+    private static void testPredictEntryInputs() {
+        CameraPathPlan plan = new CameraPathPlan(80000,
+                0, 16000, 60000, 77600,
+                25, 170, 20, 78, 30,
+                1.0, false, .015, .01, 0.0,
+                false, 3.0, false, 0.0);
+        BridgeAimPlanner.Vec3[] inputs = plan.predictEntryInputs(0L,2,25.0f,1,false,true);
+        if (inputs.length != 5)
+            throw new AssertionError("SpeedFinish turning inputs must include three entry ticks plus wait ticks.");
+        for (int i=0;i<inputs.length;i++) {
+            assertFinite("turning input X "+i,inputs[i].x);
+            assertFinite("turning input Z "+i,inputs[i].z);
+        }
+        double firstMagnitude=Math.sqrt(inputs[0].x*inputs[0].x+inputs[0].z*inputs[0].z);
+        assertNear("source sprint-entry movement magnitude",firstMagnitude,.02548,.0005);
+        BridgeAimPlanner.Vec3[] noSprint = plan.predictEntryInputs(0L,0,25.0f,1,false,false);
+        double noSprintMagnitude=Math.sqrt(noSprint[0].x*noSprint[0].x+noSprint[0].z*noSprint[0].z);
+        assertNear("source non-sprint entry movement magnitude",noSprintMagnitude,.0196,.0005);
+    }
+
     private static void testSpeedFinishWindowAndTrajectory() {
         BridgeAimPlanner.Face ledge = new BridgeAimPlanner.Face(0, 0, 4, 0, 0, -1);
         BridgeAimPlanner.Face first = BridgeAimPlanner.faceFor(ledge, BridgeAimPlanner.Pattern.SPEED, 0, 1);
@@ -391,6 +412,14 @@ public final class CameraControlConformanceTest {
                 trajectory, false, false, Double.NaN);
         if (recovery == null || recovery.ticks.length != 5 || recovery.pitch.length != 5)
             throw new AssertionError("SpeedFinish recovery search must test the original 5/4/3 entry windows.");
+        SpeedFinishPlanner.Trajectory[] byEntry = new SpeedFinishPlanner.Trajectory[6];
+        byEntry[3] = trajectory;
+        byEntry[4] = tunedTrajectory;
+        byEntry[5] = trajectory;
+        SpeedFinishPlanner.RecoveryPlan entrySpecific = SpeedFinishPlanner.planRecovery(
+                byEntry, false, false, Double.NaN);
+        if (entrySpecific == null || entrySpecific.ticks.length != 5)
+            throw new AssertionError("Recovery must accept distinct predictions for entry 5, 4 and 3.");
         if (recovery.ticks[0] < 3 || recovery.ticks[0] > 5)
             throw new AssertionError("Recovery first contact must match the source entry search range.");
         if (!Double.isFinite(trajectory.landingAdvance())
