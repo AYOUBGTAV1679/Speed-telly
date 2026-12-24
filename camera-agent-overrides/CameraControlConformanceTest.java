@@ -35,6 +35,7 @@ public final class CameraControlConformanceTest {
         testBridgeAimFacePatternsAndPhysics();
         testSpeedFinishWindowAndTrajectory();
         testOpeningLedgeApproachYaw();
+        testOpeningLedgeExposedFaceAim();
         testRuntimeCapturesPlayerTrajectory();
         System.out.println("CameraControlConformanceTest: PASS");
     }
@@ -277,6 +278,32 @@ public final class CameraControlConformanceTest {
         SpeedFinishPlanner.RecoveryPlan recovery = SpeedFinishPlanner.recovery(trajectory, 1, false, false);
         if (recovery == null || recovery.ticks.length != 5 || recovery.pitch.length != 5)
             throw new AssertionError("SpeedFinish must select five ordered recovery contacts when all faces are reachable.");
+    }
+
+    private static void testOpeningLedgeExposedFaceAim() {
+        final OpeningLedgePlanner.Block ledge = new OpeningLedgePlanner.Block(0, 0, 4);
+        final BridgeAimPlanner.Face required = new BridgeAimPlanner.Face(0, 0, 4, 0, 0, -1);
+        OpeningLedgePlanner.LocalBox[] shape = {
+                new OpeningLedgePlanner.LocalBox(0, 0, 0, 1, 1, 1)
+        };
+        OpeningLedgePlanner.Angles aim = OpeningLedgePlanner.findAngles(
+                ledge, 0, -1, shape, new OpeningLedgePlanner.Vec3(.5, 1.62, .5),
+                0, 4.5, .5, false,
+                new OpeningLedgePlanner.Raycaster() {
+                    @Override public OpeningLedgePlanner.Hit raycast(OpeningLedgePlanner.Vec3 start,
+                                                                       OpeningLedgePlanner.Vec3 end) {
+                        return new OpeningLedgePlanner.Hit(required,
+                                new OpeningLedgePlanner.Vec3(.5, .5, 4));
+                    }
+                },
+                new OpeningLedgePlanner.PlacementValidator() {
+                    @Override public boolean canPlace(OpeningLedgePlanner.Hit hit, boolean live) {
+                        return !live && required.same(hit.face);
+                    }
+                });
+        if (aim == null) throw new AssertionError("OpeningLedge must find a reachable exact collision-face target.");
+        assertNear("OpeningLedge exposed-face yaw", aim.yaw, 0, .001);
+        assertFinite("OpeningLedge exposed-face pitch", aim.pitch);
     }
 
     private static void testOpeningLedgeApproachYaw() {
