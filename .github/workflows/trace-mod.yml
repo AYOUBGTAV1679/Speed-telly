@@ -53,3 +53,4 @@ jobs:
           git config user.name ci; git config user.email ci@users.noreply.github.com
           git checkout --orphan trace-build; git rm -rf . -q || true
           git add out -f; git commit -q -m "trace build log"; git push -q -f origin trace-build
+# Trigger branch build after the manual mouse-look signature fix.
