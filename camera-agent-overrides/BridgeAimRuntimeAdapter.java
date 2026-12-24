@@ -259,14 +259,27 @@ public final class BridgeAimRuntimeAdapter {
     public static synchronized float[] openingAim(Object minecraft, Object player,
                                                    float backYaw, double preferredHeight,
                                                    double openingLift, boolean live) {
+        return openingAim(minecraft,player,backYaw,preferredHeight,openingLift,0,live);
+    }
+
+    public static synchronized float[] openingAim(Object minecraft, Object player,
+                                                   float backYaw, double preferredHeight,
+                                                   double openingLift, int ticksAhead, boolean live) {
         if (minecraft == null || player == null || launchFace == null || !horizontal(launchFace)
-                || !finite((float)openingLift))
+                || !finite((float)openingLift) || ticksAhead < 0 || ticksAhead > 40)
             return null;
         try {
             Object world = readField(minecraft, new String[]{"theWorld", "field_71441_e"});
             Object eyeObject = playerEye(player);
             if (world == null || eyeObject == null) return null;
             BridgeAimPlanner.Vec3 eye = vector(eyeObject);
+            if (ticksAhead > 0) {
+                BridgeAimPlanner.Vec3 velocity = entityVelocity(player);
+                for (int tick=0;tick<ticksAhead;tick++) {
+                    eye=eye.add(velocity);
+                    velocity=new BridgeAimPlanner.Vec3(velocity.x,(velocity.y-.08)*.98,velocity.z);
+                }
+            }
             final List<OpeningLedgePlanner.LocalBox> shape = collisionShape(world, player, launchFace);
             if (shape.isEmpty()) return null;
             final double reach = interactionRange(minecraft, player);
