@@ -27,6 +27,28 @@ public final class OpeningLedgePlanner {
         /** Return the collision support under this point, constrained by the prior surface and maxStep. */
         Surface supportAt(Vec3 point,Surface previous,double maxStep);
     }
+    public static final class LocalBox {
+        public final double minX,minY,minZ,maxX,maxY,maxZ;
+        public LocalBox(double minX,double minY,double minZ,double maxX,double maxY,double maxZ) {
+            this.minX=minX;this.minY=minY;this.minZ=minZ;
+            this.maxX=maxX;this.maxY=maxY;this.maxZ=maxZ;
+        }
+    }
+    public static final class Hit {
+        public final BridgeAimPlanner.Face face;
+        public final Vec3 point;
+        public Hit(BridgeAimPlanner.Face face,Vec3 point){this.face=face;this.point=point;}
+    }
+    public static final class Angles {
+        public final float yaw,pitch;
+        public Angles(float yaw,float pitch){this.yaw=yaw;this.pitch=pitch;}
+    }
+    public interface Raycaster {
+        Hit raycast(Vec3 start,Vec3 end);
+    }
+    public interface PlacementValidator {
+        boolean canPlace(Hit hit,boolean live);
+    }
     public static final class Runway {
         public final Block ledge;
         public final int outwardX,outwardZ;
@@ -73,6 +95,61 @@ public final class OpeningLedgePlanner {
             last=next;
         }
         return null;
+    }
+
+    /**
+     * Source-equivalent OpeningLedge.find(): scan real local collision boxes,
+     * test candidate points on each exposed surface, and accept only a ray that
+     * hits the exact point on the requested ledge face.
+     */
+    public static Angles findAngles(Block ledge,int outwardX,int outwardZ,
+                                    LocalBox[] shape,Vec3 eye,float backYaw,
+                                    double reach,double preferredHeight,boolean live,
+                                    Raycaster raycaster,PlacementValidator validator) {
+        if(ledge==null||shape==null||shape.length==0||eye==null||raycaster==null||validator==null)return null;
+        if(Math.abs(outwardX)+Math.abs(outwardZ)!=1||reach<=0||!finite(reach))return null;
+        final boolean xNormal=outwardX!=0;
+        Vec3 outward=new Vec3(outwardX,0,outwardZ);
+        Vec3 back=rotation(0,backYaw);
+        double[] widths={.5,.25,.75,.125,.875,.02,.98};
+        double[] heights={.5,.25,.75,.05,.95,.01,.99};
+        BridgeAimPlanner.Face required=new BridgeAimPlanner.Face(ledge.x,ledge.y,ledge.z,outwardX,0,outwardZ);
+        Angles best=null;double bestScore=Double.POSITIVE_INFINITY;
+        for(LocalBox box:shape) {
+            double plane=outwardX>0?box.maxX:outwardX<0?box.minX:outwardZ>0?box.maxZ:box.minZ;
+            double run=xNormal?(ledge.x+plane-eye.x)/back.x:(ledge.z+plane-eye.z)/back.z;
+            if(!(run>0)||!finite(run))continue;
+            double lo=xNormal?box.minZ:box.minX,hi=xNormal?box.maxZ:box.maxX;
+            double aligned=xNormal?eye.z+back.z*run-ledge.z:eye.x+back.x*run-ledge.x;
+            for(int wi=-1;wi<widths.length;wi++) {
+                double width=wi<0?clamp(aligned,lo+.001,hi-.001):lo+(hi-lo)*widths[wi];
+                for(int hiIndex=-1;hiIndex<heights.length;hiIndex++) {
+                    double fraction=hiIndex<0?preferredHeight:heights[hiIndex];
+                    double height=box.minY+(box.maxY-box.minY)*fraction;
+                    Vec3 target=new Vec3(ledge.x+(xNormal?plane:width),ledge.y+height,
+                            ledge.z+(xNormal?width:plane));
+                    Vec3 delta=target.subtract(eye);double distanceSquared=delta.dot(delta);
+                    if(distanceSquared>reach*reach||distanceSquared<=1e-12)continue;
+                    float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+                    double score=Math.abs(wrap(yaw-backYaw))+Math.abs(fraction-preferredHeight)*.01;
+                    if(score>=bestScore)continue;
+                    Hit hit=raycaster.raycast(eye,eye.add(delta.multiply(reach/Math.sqrt(distanceSquared))));
+                    if(hit==null||hit.face==null||!required.same(hit.face)||hit.point==null)continue;
+                    if(hit.point.subtract(target).dot(hit.point.subtract(target))>1.0e-6)continue;
+                    if(!validator.canPlace(hit,live))continue;
+                    bestScore=score;
+                    best=new Angles(yaw,(float)Math.toDegrees(Math.atan2(-delta.y,delta.horizontalLength())));
+                }
+            }
+        }
+        return best;
+    }
+
+    private static double wrap(double degrees) {
+        double value=degrees%360.0;
+        if(value>=180)value-=360;
+        if(value< -180)value+=360;
+        return value;
     }
 
     /** Select the first input used by OpeningLedge.setupAirInput(). */
