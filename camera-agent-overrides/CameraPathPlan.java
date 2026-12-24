@@ -12,6 +12,8 @@ public final class CameraPathPlan {
     private final TurnPath forward = new TurnPath();
     private final SpeedPitch backPitch = new SpeedPitch();
     private final SpeedPitch forwardPitch = new SpeedPitch();
+    private final SpeedPitch openingGroundPitch = new SpeedPitch();
+    private boolean openingGroundLookArmed;
     private final FlatLine flatLine;
     private final boolean useFlatLine, useSpeedPitch, openingMode;
     private final double openingCornerRadius, openingEntryRate;
@@ -84,6 +86,36 @@ public final class CameraPathPlan {
     public boolean isCenteredPlacement() { return centeredPlacement; }
     public boolean isOpeningMode() { return openingMode; }
     public double placementMix() { return placementMix; }
+
+    /** Stable opener look-ahead value in the source's [.32,.54] block range. */
+    public double openingLookAhead() { return .32 + .22 * (placementMix / 2.0); }
+
+    /**
+     * Arm SprintBridge.beginOpeningLookDown() once the opener actually leaves
+     * the runway. The random quarter-tick lead is represented by its midpoint;
+     * all pitch timing and easing remain in the source SpeedPitch implementation.
+     */
+    public synchronized boolean beginOpeningLookDown(long sample,int landingTicks,
+            float from,float sightPitch,double ahead) {
+        if(!openingMode||openingGroundLookArmed||landingTicks<1
+                ||!finite(from)||!finite(sightPitch)||!finite(ahead)||ahead<=0)return false;
+        double variation=Math.max(0.0,Math.min(1.0,(ahead-.32)/.22));
+        long landing=sample+(long)landingTicks*TurnPath.SAMPLES_PER_TICK;
+        long nearLanding=landing-TurnPath.SAMPLES_PER_TICK/8;
+        float ground=Math.max(from,sightPitch);
+        double degreesPerTick=3.6+.6*variation;
+        long gradual=sample+(long)Math.ceil(1.5*(ground-from)*TurnPath.SAMPLES_PER_TICK/degreesPerTick);
+        openingGroundPitch.lookTowardGround(sample,Math.max(nearLanding,gradual),from,ground,
+                1.8+1.2*variation,TurnPath.SAMPLES_PER_TICK*(5+3*variation));
+        openingGroundLookArmed=true;
+        return true;
+    }
+
+    public synchronized boolean openingGroundLookArmed() { return openingGroundLookArmed; }
+
+    public synchronized float openingGroundPitchAt(long sample,float fallback) {
+        return openingGroundLookArmed?clampPitch(openingGroundPitch.at(sample)):fallback;
+    }
 
     public float[] poseAt(long rawSample){
         long sample=clamp(rawSample,0,totalSamples);
@@ -163,5 +195,6 @@ public final class CameraPathPlan {
     }
 
     private static long clamp(long v,long lo,long hi){if(hi<lo)return lo;return Math.max(lo,Math.min(hi,v));}
+    private static boolean finite(double v){return !Double.isNaN(v)&&!Double.isInfinite(v);}
     private static float clampPitch(float p){if(Float.isNaN(p)||Float.isInfinite(p))return 0;return Math.max(-90,Math.min(90,p));}
 }
