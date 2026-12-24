@@ -512,7 +512,7 @@ public final class CameraControlConformanceTest {
         if(sight==null||sight.ticks<1||sight.ticks>40)
             throw new AssertionError("OpeningLedge landingSight must predict a bounded landing tick.");
         assertNear("OpeningLedge landingSight pitch",
-                sight.pitch,Math.toDegrees(Math.atan2(1.62,.43)),.01);
+                sight.pitch,(float)Math.toDegrees(Math.atan2(1.62,.43)),.01f);
 
         CameraPathPlan plan=new CameraPathPlan(80000,0,24000,60000,77600,
                 0,90,20,25,30,1.0,false,0,0,0,true,3.0,false,0,
@@ -522,7 +522,7 @@ public final class CameraControlConformanceTest {
         if(plan.beginOpeningLookDown(200,sight.ticks,20.0f,sight.pitch,.43))
             throw new AssertionError("Opening look-down must arm only once per segment.");
         assertNear("Opening look-down starts at current pitch",
-                plan.openingGroundPitchAt(100,5.0f),20.0,.001);
+                plan.openingGroundPitchAt(100,5.0f),20.0f,.001f);
         float descending=plan.openingGroundPitchAt(4000,20.0f);
         if(!(descending>20.0f&&descending<=sight.pitch+.01f))
             throw new AssertionError("Opening look-down must ease toward the predicted landing sight.");
