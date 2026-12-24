@@ -370,6 +370,15 @@ public final class CameraControlConformanceTest {
                 25, 170, 20, 78, 30,
                 1.0, false, .015, .01, 0.0,
                 false, 3.0, false, 0.0);
+        if (plan.sourceReturnSign() != -1)
+            throw new AssertionError("Positive placement yaw must use the opposite source return sign.");
+        CameraPathPlan reversePlan = new CameraPathPlan(80000,
+                0, 16000, 60000, 77600,
+                25, -170, 20, 78, 30,
+                1.0, false, .015, .01, 0.0,
+                false, 3.0, false, 0.0);
+        if (reversePlan.sourceReturnSign() != 1)
+            throw new AssertionError("Negative placement yaw must use the opposite source return sign.");
         BridgeAimPlanner.Vec3[] inputs = plan.predictEntryInputs(0L,2,25.0f,1,false,true);
         if (inputs.length != 5)
             throw new AssertionError("SpeedFinish turning inputs must include three entry ticks plus wait ticks.");
