@@ -27,6 +27,7 @@ public final class CameraControlConformanceTest {
         testLookEquationAndHeadSynchronization();
         testTurnPathAndComposedSegment();
         testFlatLineAndSpeedPitchModes();
+        testOpeningCornerPitchCurve();
         testBridgeAimCandidateRay();
         testBridgeAimRuntimeAdapter();
         testBridgeAimSrgHitMapping();
@@ -111,6 +112,31 @@ public final class CameraControlConformanceTest {
         SpeedPitch speedPitch = new SpeedPitch();
         speedPitch.approach(0, 1000, 10, 70, .1);
         assertNear("SpeedPitch direct endpoint", speedPitch.at(1000), 70, .001);
+    }
+
+    private static void testOpeningCornerPitchCurve() {
+        TurnPath turn = new TurnPath();
+        turn.begin(0,4000,0,20,90,42);
+        float base = 25.0f;
+        assertNear("Opening corner remains unchanged before blend window",
+                turn.openingCornerPitch(3000,base,3.0,.016),base,.001);
+        float rounded = turn.openingCornerPitch(3600,base,3.0,.016);
+        if (!(rounded < base))
+            throw new AssertionError("OpeningCornerPitch must bend downward before the end of the opener turn.");
+        assertNear("Opening corner returns to base at handoff",
+                turn.openingCornerPitch(4000,base,3.0,.016),base,.001);
+        assertNear("Opening corner disabled for narrow yaw sweep",
+                turn.openingCornerPitch(3900,base,30.0,.016),base,.001);
+
+        CameraPathPlan noCorner = new CameraPathPlan(10000,0,4000,7000,9500,
+                0,90,20,25,30,1.0,false,0,0,0,true,3.0,false,0,
+                true,.65,0,0);
+        CameraPathPlan withCorner = new CameraPathPlan(10000,0,4000,7000,9500,
+                0,90,20,25,30,1.0,false,0,0,0,true,3.0,false,0,
+                true,.65,3.0,.016);
+        float p0=noCorner.poseAt(3600)[1],p1=withCorner.poseAt(3600)[1];
+        if (!(p1 < p0))
+            throw new AssertionError("CameraPathPlan must apply the OpeningLedge corner curve on the back-turn apex.");
     }
 
     private static void testBridgeAimCandidateRay() {
