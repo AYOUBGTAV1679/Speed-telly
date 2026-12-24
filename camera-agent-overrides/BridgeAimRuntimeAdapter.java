@@ -3,6 +3,7 @@ package dev.ayoub.replay;
 import dev.ayoub.replay.motion.BridgeAimPlanner;
 import dev.ayoub.replay.motion.SpeedFinishPlanner;
 import dev.ayoub.replay.motion.OpeningLedgePlanner;
+import dev.ayoub.replay.motion.TurnPath;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
