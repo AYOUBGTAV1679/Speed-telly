@@ -212,20 +212,18 @@ public final class BridgeAimRuntimeAdapter {
             if (rawBox == null) rawBox = readField(player, new String[]{"boundingBox", "field_70121_D"});
             if (rawBox == null) return null;
             SpeedFinishPlanner.Aabb body = new SpeedFinishPlanner.Aabb(
-                    component(rawBox, new String[]{"minX"}), component(rawBox, new String[]{"minY"}),
-                    component(rawBox, new String[]{"minZ"}), component(rawBox, new String[]{"maxX"}),
-                    component(rawBox, new String[]{"maxY"}), component(rawBox, new String[]{"maxZ"}));
+                    component(rawBox, new String[]{"minX", "field_72340_a"}), component(rawBox, new String[]{"minY", "field_72338_b"}),
+                    component(rawBox, new String[]{"minZ", "field_72339_c"}), component(rawBox, new String[]{"maxX", "field_72336_d"}),
+                    component(rawBox, new String[]{"maxY", "field_72337_e"}), component(rawBox, new String[]{"maxZ", "field_72334_f"}));
             Object rawEye = playerEye(player);
             if (rawEye == null) return null;
             BridgeAimPlanner.Vec3 eye = vector(rawEye);
             BridgeAimPlanner.Vec3 velocity = entityVelocity(player);
             BridgeAimPlanner.Vec3 heading = new BridgeAimPlanner.Vec3(
                     -Math.sin(Math.toRadians(movementYaw)), 0, Math.cos(Math.toRadians(movementYaw)));
-            boolean onGround = false, sprinting = false;
+            boolean onGround = false;
             Object ground = readField(player, new String[]{"onGround", "field_70122_E"});
             if (ground instanceof Boolean) onGround = ((Boolean) ground).booleanValue();
-            Object sprint = invokeNoArgs(player, new String[]{"isSprinting", "func_70051_ag"});
-            if (sprint instanceof Boolean) sprinting = ((Boolean) sprint).booleanValue();
             int touchdown = 0;
             double floor = ledge.y + 2.0;
             if (!onGround) {
@@ -242,7 +240,7 @@ public final class BridgeAimRuntimeAdapter {
             eyes[0] = eye; bodies[0] = body;
             BridgeAimPlanner.Vec3 v = velocity;
             for (int tick = 1; tick < eyes.length; tick++) {
-                double acceleration = tick > touchdown ? .098 : (sprinting ? .02548 : .0196);
+                double acceleration = tick > touchdown ? .098 : .0196;
                 BridgeAimPlanner.Vec3 input = heading.multiply(-acceleration);
                 BridgeAimPlanner.Vec3 step = v.add(input);
                 if (tick >= touchdown) {
