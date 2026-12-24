@@ -668,6 +668,207 @@ public final class BridgeAimRuntimeAdapter {
     }
 
     /** Apply the original OpeningLedge lateral-drift correction to the in-game camera yaw. */
+    /** Live port of OpeningLedge.setupAirInput() for a short bottom-slab setup jump. */
+    public static synchronized int openingSetupAirInput(Object player) {
+        if (player == null || launchFace == null || !horizontal(launchFace)) return 0;
+        try {
+            double x=component(player,new String[]{"posX","field_70165_t"});
+            double y=component(player,new String[]{"posY","field_70163_u"});
+            double z=component(player,new String[]{"posZ","field_70161_v"});
+            double vy=component(player,new String[]{"motionY","field_70181_x"});
+            double width=component(player,new String[]{"width","field_70130_N"});
+            BridgeAimPlanner.Vec3 velocity=entityVelocity(player);
+            BridgeAimPlanner.Vec3 along=new BridgeAimPlanner.Vec3(launchFace.sx,0,launchFace.sz);
+            double distance=new BridgeAimPlanner.Vec3(launchFace.x+.5,0,launchFace.z+.5)
+                    .subtract(new BridgeAimPlanner.Vec3(x,0,z)).dot(along)+.5;
+            return OpeningLedgePlanner.setupAirInput(distance,y,vy,
+                    velocity.dot(along),width,launchFace.y);
+        } catch (Throwable ignored) { return 0; }
+    }
+
+    /** Full world-backed OpeningLedge.shouldJumpNow() query. */
+    public static synchronized boolean openingShouldJumpNow(Object minecraft,Object player,
+                                                              float approachYaw,double flatTarget) {
+        if(minecraft==null||player==null||launchFace==null||!horizontal(launchFace)
+                ||!finite(approachYaw)||!finite((float)flatTarget))return true;
+        try {
+            final Object world=worldOf(minecraft);
+            if(world==null)return true;
+            double x=component(player,new String[]{"posX","field_70165_t"});
+            double y=component(player,new String[]{"posY","field_70163_u"});
+            double z=component(player,new String[]{"posZ","field_70161_v"});
+            double width=component(player,new String[]{"width","field_70130_N"});
+            BridgeAimPlanner.Vec3 velocity=entityVelocity(player);
+            Object raw=readField(player,new String[]{"boundingBox","field_70121_D"});
+            if(raw==null)raw=invokeNoArgs(player,new String[]{"getEntityBoundingBox","func_174813_aQ"});
+            if(raw==null)return true;
+            OpeningLedgePlanner.Aabb bounds=new OpeningLedgePlanner.Aabb(
+                    component(raw,new String[]{"minX","field_72340_a"}),
+                    component(raw,new String[]{"minY","field_72338_b"}),
+                    component(raw,new String[]{"minZ","field_72339_c"}),
+                    component(raw,new String[]{"maxX","field_72336_d"}),
+                    component(raw,new String[]{"maxY","field_72337_e"}),
+                    component(raw,new String[]{"maxZ","field_72334_f"}));
+            boolean sprinting=Boolean.TRUE.equals(invokeNoArgs(player,new String[]{"isSprinting","func_70051_ag"}));
+            float friction=.6f;
+            try {
+                Object floorPos=makeBlockPos(findBlockPosType(world),floor(x),floor(y-.001),floor(z));
+                Object floorState=invokeOneArg(world,floorPos,new String[]{"getBlockState","func_180495_p","p"});
+                Object floorBlock=invokeNoArgs(floorState,new String[]{"getBlock","func_177230_c","c"});
+                Object f=readField(floorBlock,new String[]{"slipperiness","field_149762_H"});
+                if(f instanceof Number)friction=((Number)f).floatValue();
+            } catch(Throwable ignored) { }
+            double movementSpeed=movementSpeed(player);
+            double jumpBoost=jumpBoost(player);
+            boolean bottom=bottomSlab(world,launchFace);
+            boolean partial=!isFullCube(world,launchFace);
+            boolean carpet=carpetAbove(world,launchFace);
+            OpeningLedgePlanner.PlayerState state=new OpeningLedgePlanner.PlayerState(
+                    new OpeningLedgePlanner.Vec3(x,y,z),
+                    new OpeningLedgePlanner.Vec3(velocity.x,velocity.y,velocity.z),bounds,
+                    (float)component(player,new String[]{"rotationYaw","field_70177_z"}),
+                    width,friction,movementSpeed,jumpBoost,sprinting);
+            OpeningLedgePlanner.Runway runway=new OpeningLedgePlanner.Runway(
+                    new OpeningLedgePlanner.Block(launchFace.x,launchFace.y,launchFace.z),launchFace.sx,launchFace.sz);
+            return OpeningLedgePlanner.shouldJumpNow(state,runway,approachYaw,partial,bottom,carpet,
+                    flatTarget,new OpeningLedgePlanner.CollisionProbe() {
+                        @Override public OpeningLedgePlanner.Vec3 adjust(OpeningLedgePlanner.Aabb body,
+                                                                          OpeningLedgePlanner.Vec3 requested) {
+                            try { return clipMovement(world,player,body,requested); }
+                            catch(Throwable ignored) { return requested; }
+                        }
+                    });
+        } catch(Throwable ignored) { return true; }
+    }
+
+    private static double movementSpeed(Object player) {
+        try {
+            ClassLoader loader=player.getClass().getClassLoader();
+            Class<?> attributes=Class.forName("net.minecraft.entity.SharedMonsterAttributes",false,loader);
+            Object key=readStaticField(attributes,new String[]{"movementSpeed","field_111263_d"});
+            Object attr=null;
+            for(Class<?> c=player.getClass();c!=null&&attr==null;c=c.getSuperclass()) {
+                for(Method m:c.getDeclaredMethods()) {
+                    if(m.getParameterTypes().length==1&&m.getName().equals("getEntityAttribute")) {
+                        m.setAccessible(true);attr=m.invoke(player,key);if(attr!=null)break;
+                    }
+                }
+            }
+            Object v=invokeNoArgs(attr,new String[]{"getAttributeValue","func_111126_e"});
+            if(v instanceof Number)return ((Number)v).doubleValue();
+        } catch(Throwable ignored) { }
+        return .1;
+    }
+
+    private static double jumpBoost(Object player) {
+        try {
+            ClassLoader loader=player.getClass().getClassLoader();
+            Class<?> potionClass=Class.forName("net.minecraft.potion.Potion",false,loader);
+            Object potion=readStaticField(potionClass,new String[]{"jump","field_76430_j"});
+            Object active=invokeOneArg(player,potion,new String[]{"isPotionActive","func_70644_a"});
+            if(!Boolean.TRUE.equals(active))return 0;
+            Object effect=invokeOneArg(player,potion,new String[]{"getActivePotionEffect","func_70660_b"});
+            Object amp=invokeNoArgs(effect,new String[]{"getAmplifier","func_76458_c"});
+            return amp instanceof Number?(((Number)amp).intValue()+1)*.1:0;
+        } catch(Throwable ignored) { return 0; }
+    }
+
+    private static Object readStaticField(Class<?> type,String[] names) throws Exception {
+        for(String name:names)for(Class<?> c=type;c!=null;c=c.getSuperclass()) {
+            try {Field f=c.getDeclaredField(name);f.setAccessible(true);return f.get(null);}
+            catch(NoSuchFieldException ignored) { }
+        }
+        return null;
+    }
+
+    private static boolean bottomSlab(Object world,BridgeAimPlanner.Face ledge) {
+        try {
+            Object pos=makeBlockPos(findBlockPosType(world),ledge.x,ledge.y,ledge.z);
+            Object state=invokeOneArg(world,pos,new String[]{"getBlockState","func_180495_p","p"});
+            Object block=invokeNoArgs(state,new String[]{"getBlock","func_177230_c","c"});
+            if(block==null||!block.getClass().getSimpleName().contains("Slab"))return false;
+            Object doubled=invokeNoArgs(block,new String[]{"isDouble","func_150003_a"});
+            if(Boolean.TRUE.equals(doubled))return false;
+            Object meta=invokeOneArg(block,state,new String[]{"getMetaFromState","func_176201_c"});
+            return meta instanceof Number&&((((Number)meta).intValue()&8)==0);
+        } catch(Throwable ignored) { return false; }
+    }
+
+    private static boolean isFullCube(Object world,BridgeAimPlanner.Face ledge) {
+        try {
+            Object pos=makeBlockPos(findBlockPosType(world),ledge.x,ledge.y,ledge.z);
+            Object state=invokeOneArg(world,pos,new String[]{"getBlockState","func_180495_p","p"});
+            Object block=invokeNoArgs(state,new String[]{"getBlock","func_177230_c","c"});
+            Object full=invokeNoArgs(block,new String[]{"isFullCube","func_149686_d"});
+            return !Boolean.FALSE.equals(full);
+        } catch(Throwable ignored) { return true; }
+    }
+
+    private static boolean carpetAbove(Object world,BridgeAimPlanner.Face ledge) {
+        try {
+            Object pos=makeBlockPos(findBlockPosType(world),ledge.x,ledge.y+1,ledge.z);
+            Object state=invokeOneArg(world,pos,new String[]{"getBlockState","func_180495_p","p"});
+            Object block=invokeNoArgs(state,new String[]{"getBlock","func_177230_c","c"});
+            return block!=null&&block.getClass().getSimpleName().contains("Carpet");
+        } catch(Throwable ignored) { return false; }
+    }
+
+    private static OpeningLedgePlanner.Vec3 clipMovement(Object world,Object player,
+            OpeningLedgePlanner.Aabb bounds,OpeningLedgePlanner.Vec3 v) throws Exception {
+        Object rawPlayerBox=readField(player,new String[]{"boundingBox","field_70121_D"});
+        if(rawPlayerBox==null)rawPlayerBox=invokeNoArgs(player,new String[]{"getEntityBoundingBox","func_174813_aQ"});
+        if(rawPlayerBox==null)return v;
+        Class<?> boxType=rawPlayerBox.getClass();
+        Object moving=makeAabb(boxType,bounds.minX,bounds.minY,bounds.minZ,bounds.maxX,bounds.maxY,bounds.maxZ);
+        Object swept=makeAabb(boxType,bounds.minX+Math.min(0,v.x),bounds.minY+Math.min(0,v.y),
+                bounds.minZ+Math.min(0,v.z),bounds.maxX+Math.max(0,v.x),
+                bounds.maxY+Math.max(0,v.y),bounds.maxZ+Math.max(0,v.z));
+        List<?> obstacles=collisionList(world,player,swept);
+        double dy=v.y;
+        for(Object obstacle:obstacles)dy=axisOffset(obstacle,moving,dy,"Y");
+        moving=offsetAabb(moving,0,dy,0);
+        double dx=v.x;
+        for(Object obstacle:obstacles)dx=axisOffset(obstacle,moving,dx,"X");
+        moving=offsetAabb(moving,dx,0,0);
+        double dz=v.z;
+        for(Object obstacle:obstacles)dz=axisOffset(obstacle,moving,dz,"Z");
+        return new OpeningLedgePlanner.Vec3(dx,dy,dz);
+    }
+
+    private static double axisOffset(Object obstacle,Object moving,double amount,String axis) throws Exception {
+        String[] names="X".equals(axis)?new String[]{"calculateXOffset","func_72316_a"}
+                :"Y".equals(axis)?new String[]{"calculateYOffset","func_72322_c"}
+                :new String[]{"calculateZOffset","func_72318_b"};
+        for(String name:names)for(Class<?> c=obstacle.getClass();c!=null;c=c.getSuperclass()) {
+            try {
+                Method m=c.getDeclaredMethod(name,moving.getClass(),double.class);
+                m.setAccessible(true);Object v=m.invoke(obstacle,moving,amount);
+                if(v instanceof Number)return ((Number)v).doubleValue();
+            } catch(NoSuchMethodException ignored) { }
+        }
+        return amount;
+    }
+
+    private static Object offsetAabb(Object box,double x,double y,double z) throws Exception {
+        for(Class<?> c=box.getClass();c!=null;c=c.getSuperclass()) {
+            for(Method m:c.getDeclaredMethods()) {
+                Class<?>[] p=m.getParameterTypes();
+                if(p.length==3&&isNumber(p[0])&&isNumber(p[1])&&isNumber(p[2])
+                        &&m.getReturnType()==box.getClass()
+                        &&(m.getName().equals("offset")||m.getName().equals("func_72317_d"))) {
+                    m.setAccessible(true);return m.invoke(box,x,y,z);
+                }
+            }
+        }
+        return makeAabb(box.getClass(),
+                component(box,new String[]{"minX","field_72340_a"})+x,
+                component(box,new String[]{"minY","field_72338_b"})+y,
+                component(box,new String[]{"minZ","field_72339_c"})+z,
+                component(box,new String[]{"maxX","field_72336_d"})+x,
+                component(box,new String[]{"maxY","field_72337_e"})+y,
+                component(box,new String[]{"maxZ","field_72334_f"})+z);
+    }
+
     public static synchronized float adjustOpeningYaw(Object player, float laneYaw) {
         if (!finite(laneYaw)) return laneYaw;
         if (openingYawOffsetReady) return laneYaw + openingYawOffset;
