@@ -1,0 +1,59 @@
+1172
+0 0 444 84 By DanielAtias
+448 0 352 60 Speed Telly Mod
+804 0 240 52 Momentum
+1048 0 116 52 Done
+1168 0 436 60 Last speed: None yet
+1608 0 300 60 Shape: Classic
+0 88 440 60 Shape: Two supports
+444 88 320 52 Place turn: Left
+768 88 348 60 Place turn: Right
+1120 88 424 60 Random shapes: Off
+1548 88 472 60 Random shapes: 50/50
+0 152 120 52 0 / 10
+124 152 120 52 1 / 10
+248 152 120 52 2 / 10
+372 152 120 52 3 / 10
+496 152 120 52 4 / 10
+620 152 120 52 5 / 10
+744 152 120 52 6 / 10
+868 152 120 52 7 / 10
+992 152 120 52 8 / 10
+1116 152 120 52 9 / 10
+1240 152 148 52 10 / 10
+1392 152 600 60 Last speed: Classic / 0 blocks
+0 216 600 60 Last speed: Classic / 1 blocks
+604 216 600 60 Last speed: Classic / 2 blocks
+1208 216 600 60 Last speed: Classic / 3 blocks
+0 280 600 60 Last speed: Classic / 4 blocks
+604 280 600 60 Last speed: Classic / 5 blocks
+1208 280 600 60 Last speed: Classic / 6 blocks
+0 344 740 60 Last speed: Two supports / 0 blocks
+744 344 740 60 Last speed: Two supports / 1 blocks
+0 408 740 60 Last speed: Two supports / 2 blocks
+744 408 740 60 Last speed: Two supports / 3 blocks
+0 472 740 60 Last speed: Two supports / 4 blocks
+744 472 740 60 Last speed: Two supports / 5 blocks
+0 536 740 60 Last speed: Two supports / 6 blocks
+744 536 984 60 Last speed: Two supports (automatic) / 0 blocks
+0 600 984 60 Last speed: Two supports (automatic) / 1 blocks
+988 600 984 60 Last speed: Two supports (automatic) / 2 blocks
+0 664 984 60 Last speed: Two supports (automatic) / 3 blocks
+988 664 984 60 Last speed: Two supports (automatic) / 4 blocks
+0 728 984 60 Last speed: Two supports (automatic) / 5 blocks
+988 728 984 60 Last speed: Two supports (automatic) / 6 blocks
+0 792 548 60 Last speed: Gain / 0 blocks
+552 792 548 60 Last speed: Gain / 1 blocks
+1104 792 548 60 Last speed: Gain / 2 blocks
+0 856 548 60 Last speed: Gain / 3 blocks
+552 856 548 60 Last speed: Gain / 4 blocks
+1104 856 548 60 Last speed: Gain / 5 blocks
+0 920 548 60 Last speed: Gain / 6 blocks
+552 920 684 60 4BF opener · 1.10 s target · Burst
+0 984 816 60 4BF opener · 1.10 s target · One per tick
+876 1048 536 60 4BF opener · 1.00 s target
+1416 1048 224 60 Turn delay
+1644 1048 132 60 +0 ms
+1780 1048 160 60 +25 ms
+0 1112 160 60 +50 ms
+164 1112 160 60 +75 ms

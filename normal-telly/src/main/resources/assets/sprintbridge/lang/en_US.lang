@@ -1,0 +1,15 @@
+key.sprintbridge.hold=Speed Telly Mod (hold)
+key.sprintbridge.unbraked=Speed Telly Mod: 4B speed (tap to queue, hold to repeat)
+key.sprintbridge.flat=Speed Telly Mod: 4B Flat modifier (tap or hold)
+key.sprintbridge.clutch_hh=Speed Telly Mod: Clutch - HH
+key.sprintbridge.turn_direction=Speed Telly Mod: Toggle bridge turn direction
+key.sprintbridge.classic_style=Speed Telly Mod: Toggle side / centered Classics
+sprintbridge.style.side=Classic: Side
+sprintbridge.style.center=Classic: Center (S)
+key.sprintbridge.blocks_changer=Speed Telly Mod: Toggle Block Stack Switcher
+key.sprintbridge.open_settings=Speed Telly Mod: Open settings
+key.sprintbridge.queue_miss=Speed Telly Mod: Queue one miss
+sprintbridge.queue_miss=Queue one miss
+sprintbridge.miss_queued=Next jump: miss queued
+sprintbridge.blocks_changer.on=Block Stack Switcher: On
+sprintbridge.blocks_changer.off=Block Stack Switcher: Off

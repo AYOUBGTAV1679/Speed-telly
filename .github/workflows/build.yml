@@ -9,14 +9,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '8' }
-      - working-directory: telly-bridge
+      - working-directory: normal-telly
         run: |
           curl -sSLo /tmp/g.zip https://services.gradle.org/distributions/gradle-2.7-bin.zip
           unzip -q /tmp/g.zip -d /tmp
           /tmp/gradle-2.7/bin/gradle setupCiWorkspace build --stacktrace 2>&1 | tee build.log
         shell: bash
       - if: always()
-        working-directory: telly-bridge
+        working-directory: normal-telly
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           if ls build/libs/*.jar; then gh release create "telly-v${{ github.run_number }}" build/libs/*.jar --notes build --target "$GITHUB_SHA" --prerelease
