@@ -84,7 +84,8 @@ class StbLink : ModInitializer {
                     for (i in 0 until 5) appendFace(sb, mc, eye, reach, s, flatFace(s, i))
                 }
                 // Automation telemetry is authorized only in a local integrated world, not LAN-open or multiplayer.
-                val localOnly = mc.isSingleplayer() && !mc.theIntegratedServer.getPublic()
+                val integratedServer = mc.getIntegratedServer()
+                val localOnly = mc.isSingleplayer() && integratedServer != null && !integratedServer.getPublic()
                 sb.append(" ").append(if (localOnly) 1 else 0)
                 val bytes = sb.toString().toByteArray(Charsets.US_ASCII)
                 socket.send(DatagramPacket(bytes, bytes.size, target, 25577))
