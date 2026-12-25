@@ -1,0 +1,120 @@
+123:e: file:///home/runner/work/Speed-telly/Speed-telly/wl/mod-testing/src/main/kotlin/dev/stb/link/StbLink.kt:88:60 Cannot access 'field theIntegratedServer: IntegratedServer!': it is private in 'net.minecraft.client.Minecraft'.
+124-
+125-> Task :mod-testing:compileKotlin FAILED
+126-> Task :loader:shadowJar
+127-> Task :loader:assemble
+128-> Task :loader:build
+129-
+--
+132:* What went wrong:
+133:Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+134-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+135-   > Compilation error. See log for more details
+136-
+137-* Try:
+138-> Run with --info or --debug option to get more log output.
+139-> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+--
+143:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+144-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+145-	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+146-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+147-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+148-	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+149-	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+--
+412:e: file:///home/runner/work/Speed-telly/Speed-telly/wl/mod-testing/src/main/kotlin/dev/stb/link/StbLink.kt:88:60 Cannot access 'field theIntegratedServer: IntegratedServer!': it is private in 'net.minecraft.client.Minecraft'.
+413-
+414-FAILURE: Build failed with an exception.
+415-
+416:* What went wrong:
+417:Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+418-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+419-   > Compilation error. See log for more details
+420-
+421-* Try:
+422-> Run with --info or --debug option to get more log output.
+423-> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+--
+427:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+428-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+429-	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+430-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+431-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+432-	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+433-	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+--
+670:e: file:///home/runner/work/Speed-telly/Speed-telly/wl/mod-testing/src/main/kotlin/dev/stb/link/StbLink.kt:88:60 Cannot access 'field theIntegratedServer: IntegratedServer!': it is private in 'net.minecraft.client.Minecraft'.
+671-
+672-FAILURE: Build failed with an exception.
+673-
+674:* What went wrong:
+675:Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+676-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+677-   > Compilation error. See log for more details
+678-
+679-* Try:
+680-> Run with --info or --debug option to get more log output.
+681-> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+--
+685:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+686-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+687-	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+688-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+689-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+690-	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+691-	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+--
+928:e: file:///home/runner/work/Speed-telly/Speed-telly/wl/mod-testing/src/main/kotlin/dev/stb/link/StbLink.kt:88:60 Cannot access 'field theIntegratedServer: IntegratedServer!': it is private in 'net.minecraft.client.Minecraft'.
+929-
+930-FAILURE: Build failed with an exception.
+931-
+932:* What went wrong:
+933:Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+934-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+935-   > Compilation error. See log for more details
+936-
+937-* Try:
+938-> Run with --info or --debug option to get more log output.
+939-> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+--
+943:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+944-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+945-	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+946-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+947-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+948-	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+949-	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+--
+1186:e: file:///home/runner/work/Speed-telly/Speed-telly/wl/mod-testing/src/main/kotlin/dev/stb/link/StbLink.kt:88:60 Cannot access 'field theIntegratedServer: IntegratedServer!': it is private in 'net.minecraft.client.Minecraft'.
+1187-
+1188-FAILURE: Build failed with an exception.
+1189-
+1190:* What went wrong:
+1191:Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+1192-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+1193-   > Compilation error. See log for more details
+1194-
+1195-* Try:
+1196-> Run with --info or --debug option to get more log output.
+1197-> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+--
+1201:org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+1202-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+1203-	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+1204-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+1205-	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+1206-	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+1207-	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+--
+1444:e: file:///home/runner/work/Speed-telly/Speed-telly/wl/mod-testing/src/main/kotlin/dev/stb/link/StbLink.kt:88:60 Cannot access 'field theIntegratedServer: IntegratedServer!': it is private in 'net.minecraft.client.Minecraft'.
+1445-
+1446-> Task :mod-testing:compileKotlin FAILED
+1447-
+1448-FAILURE: Build failed with an exception.
+1449-
+1450:* What went wrong:
+1451:Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+1452-> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+1453-   > Compilation error. See log for more details
+1454-

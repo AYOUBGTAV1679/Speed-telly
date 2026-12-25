@@ -1,0 +1,150 @@
+== attempt 1
+Fetching distribution.
+Downloading https://services.gradle.org/distributions/gradle-9.5.0-bin.zip
+.............10%.............20%..............30%.............40%.............50%..............60%.............70%..............80%.............90%.............100%
+
+Welcome to Gradle 9.5.0!
+
+Here are the highlights of this release:
+ - Task provenance in reports and failure messages
+ - Type-safe accessors for precompiled Kotlin Settings plugins
+
+For more details see https://docs.gradle.org/9.5.0/release-notes.html
+
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/9.5.0/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+Configuration on demand is an incubating feature.
+Calculating task graph as no cached configuration is available for tasks: :loader:build :api:v1_8:build :mod-testing:build
+Type-safe project accessors is an incubating feature.
+> Task :build-logic:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :build-logic:generateExternalPluginSpecBuilders
+> Task :build-logic:extractPrecompiledScriptPluginPlugins
+> Task :build-logic:generateScriptPluginAdapters
+> Task :build-logic:pluginDescriptors
+> Task :build-logic:processResources
+> Task :build-logic:compilePluginsBlocks
+> Task :build-logic:generatePrecompiledScriptPluginAccessors
+> Task :build-logic:compileKotlin
+> Task :build-logic:compileJava NO-SOURCE
+> Task :build-logic:classes
+> Task :build-logic:jar
+> Task :gradle-plugin:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :internals:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :gradle-plugin:pluginDescriptors
+> Task :gradle-plugin:processResources
+> Task :internals:processResources NO-SOURCE
+
+> Task :internals:compileKotlin
+w: -Xjvm-default is deprecated. Use -jvm-default instead.
+
+> Task :internals:compileJava NO-SOURCE
+> Task :internals:classes UP-TO-DATE
+> Task :internals:jar
+
+> Task :gradle-plugin:compileKotlin
+w: -Xjvm-default is deprecated. Use -jvm-default instead.
+
+> Task :gradle-plugin:compileJava NO-SOURCE
+> Task :gradle-plugin:classes
+> Task :gradle-plugin:jar
+
+> Configure project :mod-testing
+Remapping vanilla jar to mcp-named for version 1.8.9
+
+> Configure project :api:v1_12
+Remapping vanilla jar to mcp-named for version 1.12.2
+
+> Configure project :api:v1_21
+Remapping vanilla jar to yarn-named for version 1.21.11
+
+> Configure project :api:v1_7
+Remapping vanilla jar to mcp-named for version 1.7.10
+
+> Configure project :api:v1_8
+Remapping vanilla jar to mcp-named for version 1.8.9
+
+> Task :api:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :api:v1_8:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :mod-testing:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :loader:checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :mod-testing:processResources
+> Task :mod-testing:writeModConfig
+> Task :loader:processResources NO-SOURCE
+> Task :mod-testing:processTestResources NO-SOURCE
+> Task :loader:createRelocationData
+> Task :loader:addWeaveLoaderProperties
+> Task :loader:processTestResources NO-SOURCE
+> Task :api:v1_8:processResources
+> Task :api:v1_8:writeModConfig
+> Task :loader:sourcesJar
+> Task :api:processResources NO-SOURCE
+> Task :api:v1_8:processTestResources NO-SOURCE
+> Task :api:v1_8:sourcesJar
+
+> Task :api:compileKotlin
+w: -Xjvm-default is deprecated. Use -jvm-default instead.
+
+> Task :api:compileJava NO-SOURCE
+> Task :api:classes UP-TO-DATE
+> Task :api:jar
+
+> Task :api:v1_8:compileKotlin
+w: -Xjvm-default is deprecated. Use -jvm-default instead.
+
+> Task :api:v1_8:compileJava NO-SOURCE
+> Task :api:v1_8:classes
+> Task :api:v1_8:jar
+> Task :api:v1_8:assemble
+> Task :api:v1_8:compileTestKotlin NO-SOURCE
+> Task :api:v1_8:compileTestJava NO-SOURCE
+> Task :api:v1_8:testClasses UP-TO-DATE
+> Task :api:v1_8:test NO-SOURCE
+> Task :api:v1_8:check UP-TO-DATE
+> Task :api:v1_8:build
+
+> Task :loader:compileKotlin
+w: -Xjvm-default is deprecated. Use -jvm-default instead.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/WeaveLoader.kt:26:8 'class StringSearchModelInterpolator : AbstractStringBasedModelInterpolator' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/WeaveLoader.kt:46:8 'class DefaultServiceLocator : Any, ServiceLocator' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/WeaveLoader.kt:192:50 'static fun newServiceLocator(): DefaultServiceLocator!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/WeaveLoader.kt:200:55 'class StringSearchModelInterpolator : AbstractStringBasedModelInterpolator' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/bootstrap/Bootstrap.kt:49:43 This class is not recommended for use in Kotlin. Use 'kotlin.collections.List' instead.
+
+> Task :loader:compileJava NO-SOURCE
+> Task :loader:classes UP-TO-DATE
+> Task :loader:jar
+> Task :loader:compileTestKotlin NO-SOURCE
+> Task :loader:compileTestJava NO-SOURCE
+> Task :loader:testClasses UP-TO-DATE
+> Task :loader:test NO-SOURCE
+> Task :loader:check UP-TO-DATE
+
+> Task :mod-testing:compileKotlin
+e: file:///home/runner/work/Speed-telly/Speed-telly/wl/mod-testing/src/main/kotlin/dev/stb/link/StbLink.kt:88:60 Cannot access 'field theIntegratedServer: IntegratedServer!': it is private in 'net.minecraft.client.Minecraft'.
+
+> Task :mod-testing:compileKotlin FAILED
+> Task :loader:shadowJar
+> Task :loader:assemble
+> Task :loader:build
+
+FAILURE: Build failed with an exception.
+
+* What went wrong:
+Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+> A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction
+   > Compilation error. See log for more details
+
+* Try:
+> Run with --info or --debug option to get more log output.
+> Run with --scan to get full insights from a Build Scan (powered by Develocity).
+> Get more help at https://help.gradle.org.
+
+* Exception is:
+org.gradle.api.tasks.TaskExecutionException: Execution failed for task ':mod-testing:compileKotlin' (registered by plugin 'org.jetbrains.kotlin.jvm').
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.lambda$executeIfValid$1(ExecuteActionsTaskExecuter.java:135)
+	at org.gradle.internal.Try$Failure.ifSuccessfulOrElse(Try.java:288)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.executeIfValid(ExecuteActionsTaskExecuter.java:133)
+	at org.gradle.api.internal.tasks.execution.ExecuteActionsTaskExecuter.execute(ExecuteActionsTaskExecuter.java:121)
+	at org.gradle.api.internal.tasks.execution.ProblemsTaskPathTrackingTaskExecuter.execute(ProblemsTaskPathTrackingTaskExecuter.java:41)
+	at org.gradle.api.internal.tasks.execution.ResolveTaskExecutionModeExecuter.execute(ResolveTaskExecutionModeExecuter.java:51)
+	at org.gradle.api.internal.tasks.execution.FinalizePropertiesTaskExecuter.execute(FinalizePropertiesTaskExecuter.java:46)
