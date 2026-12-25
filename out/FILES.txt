@@ -1,0 +1,10 @@
+total 10788
+drwxr-xr-x 2 runner runner     4096 Dec 25 19:18 .
+drwxr-xr-x 9 runner runner     4096 Dec 25 19:18 ..
+-rw-r--r-- 1 runner runner        0 Dec 25 19:18 FILES.txt
+-rw-r--r-- 1 runner runner    10841 Dec 25 19:18 StbLink-1.0.jar
+-rw-r--r-- 1 runner runner     2761 Dec 25 19:18 build-tail.log
+-rw-r--r-- 1 runner runner        0 Dec 25 19:18 errors.txt
+-rw-r--r-- 1 runner runner 10905839 Dec 25 19:18 weave-loader-1.4.1-all.jar
+-rw-r--r-- 1 runner runner    23286 Dec 25 19:18 weave-v1_8-1.4.1-sources.jar
+-rw-r--r-- 1 runner runner    88301 Dec 25 19:18 weave-v1_8-1.4.1.jar

@@ -1,0 +1,60 @@
+> Task :loader:sourcesJar
+> Task :api:processResources NO-SOURCE
+> Task :api:v1_8:processTestResources NO-SOURCE
+> Task :api:v1_8:sourcesJar
+
+> Task :api:compileKotlin
+w: -Xjvm-default is deprecated. Use -jvm-default instead.
+
+> Task :api:compileJava NO-SOURCE
+> Task :api:classes UP-TO-DATE
+> Task :api:jar
+
+> Task :api:v1_8:compileKotlin
+w: -Xjvm-default is deprecated. Use -jvm-default instead.
+
+> Task :api:v1_8:compileJava NO-SOURCE
+> Task :api:v1_8:classes
+> Task :api:v1_8:jar
+> Task :api:v1_8:assemble
+> Task :api:v1_8:compileTestKotlin NO-SOURCE
+> Task :api:v1_8:compileTestJava NO-SOURCE
+> Task :api:v1_8:testClasses UP-TO-DATE
+> Task :api:v1_8:test NO-SOURCE
+> Task :api:v1_8:check UP-TO-DATE
+> Task :api:v1_8:build
+
+> Task :loader:compileKotlin
+w: -Xjvm-default is deprecated. Use -jvm-default instead.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/WeaveLoader.kt:26:8 'class StringSearchModelInterpolator : AbstractStringBasedModelInterpolator' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/WeaveLoader.kt:46:8 'class DefaultServiceLocator : Any, ServiceLocator' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/WeaveLoader.kt:192:50 'static fun newServiceLocator(): DefaultServiceLocator!' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/WeaveLoader.kt:200:55 'class StringSearchModelInterpolator : AbstractStringBasedModelInterpolator' is deprecated. Deprecated in Java.
+w: file:///home/runner/work/Speed-telly/Speed-telly/wl/loader/src/main/kotlin/net/weavemc/loader/impl/bootstrap/Bootstrap.kt:49:43 This class is not recommended for use in Kotlin. Use 'kotlin.collections.List' instead.
+
+> Task :loader:compileJava NO-SOURCE
+> Task :loader:classes UP-TO-DATE
+> Task :loader:jar
+> Task :loader:compileTestKotlin NO-SOURCE
+> Task :loader:compileTestJava NO-SOURCE
+> Task :loader:testClasses UP-TO-DATE
+> Task :loader:test NO-SOURCE
+> Task :loader:check UP-TO-DATE
+> Task :mod-testing:compileKotlin
+> Task :mod-testing:compileJava NO-SOURCE
+> Task :mod-testing:classes
+> Task :mod-testing:jar
+> Task :mod-testing:assemble
+> Task :mod-testing:compileTestKotlin NO-SOURCE
+> Task :mod-testing:compileTestJava NO-SOURCE
+> Task :mod-testing:testClasses UP-TO-DATE
+> Task :mod-testing:test NO-SOURCE
+> Task :mod-testing:check UP-TO-DATE
+> Task :mod-testing:build
+> Task :loader:shadowJar
+> Task :loader:assemble
+> Task :loader:build
+
+BUILD SUCCESSFUL in 2m 56s
+32 actionable tasks: 32 executed
+Configuration cache entry stored.
