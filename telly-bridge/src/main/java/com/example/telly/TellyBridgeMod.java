@@ -1,3 +1,9 @@
+/*
+ * Telly Bridge Practice. SPDX-License-Identifier: GPL-3.0-only
+ * The turn curves are adapted from TurnPath in Speed Telly Mod,
+ * Copyright (C) 2026 DanielAtias (original developer).
+ * Modified 2026-12-25: one curve per direction, sampled each frame for a plain telly.
+ */
 package com.example.telly;
 
 import net.minecraft.client.Minecraft;
@@ -30,9 +36,23 @@ public class TellyBridgeMod {
     private static final int CYCLE = 20;
     private float baseYaw;
 
-    // Degrees away from forward on each tick of the cycle
-    private static final float[] TURN = {0, 0, 45, 120, 180, 180, 180, 180, 180, 180,
-                                         180, 180, 180, 180, 180, 180, 180, 135, 60, 0};
+    // Share of the turn done at each eighth of its duration
+    private static final double[] TO_BLOCKS = {0, .027, .128, .255, .523, .772, .933, .993, 1};
+    private static final double[] TO_FORWARD = {0, .016, .059, .173, .351, .573, .805, .935, 1};
+
+    private static double curve(double[] c, double t) {
+        double x = Math.max(0, Math.min(1, t)) * 8;
+        int i = Math.min(7, (int) x);
+        return c[i] + (c[i + 1] - c[i]) * (x - i);
+    }
+
+    // Degrees away from forward at any moment of the cycle (in ticks)
+    private static float yawOffset(double t) {
+        if (t < 10) return (float) (180 * curve(TO_BLOCKS, (t - 1) / 3));
+        return (float) (180 * (1 - curve(TO_FORWARD, (t - 16) / 3)));
+    }
+
+    private int frameTick;
     private float fromYaw, fromPitch, toYaw, toPitch;
     private boolean smoothing;
 
@@ -42,8 +62,17 @@ public class TellyBridgeMod {
         EntityPlayerSP p = mc.thePlayer;
         if (e.phase != TickEvent.Phase.START || !smoothing || !active || p == null) return;
         float t = e.renderTickTime;
-        p.rotationYaw = p.prevRotationYaw = fromYaw + (toYaw - fromYaw) * t;
-        p.rotationPitch = p.prevRotationPitch = fromPitch + (toPitch - fromPitch) * t;
+        float yaw = fromYaw + (toYaw - fromYaw) * t;
+        float pitch = fromPitch + (toPitch - fromPitch) * t;
+        double time = frameTick - 1 + t;
+        if (frameTick >= 1 && (frameTick <= 3 || frameTick >= 17)) {
+            float off = yawOffset(time);
+            yaw = toYaw + MathHelper.wrapAngleTo180_float(baseYaw + off - toYaw);
+            pitch = 30F + 45F * off / 180F;
+        }
+        p.rotationYaw = p.prevRotationYaw = yaw;
+        p.rotationYawHead = p.prevRotationYawHead = yaw;
+        p.rotationPitch = p.prevRotationPitch = pitch;
     }
 
     @Mod.EventHandler
@@ -59,7 +88,7 @@ public class TellyBridgeMod {
         if (p == null || mc.theWorld == null) { active = false; return; }
 
         if (smoothing) {
-            p.rotationYaw = toYaw;
+            p.rotationYaw = p.rotationYawHead = toYaw;
             p.rotationPitch = toPitch;
             smoothing = false;
         }
@@ -84,7 +113,12 @@ public class TellyBridgeMod {
         boolean lookBack = tick >= 4 && tick <= 16;
         fromYaw = p.rotationYaw;
         fromPitch = p.rotationPitch;
-        if (!lookBack) turn(p, baseYaw + TURN[tick], tick <= 1 || tick == 19 ? 35F : 55F);
+        frameTick = tick;
+        if (!lookBack) {
+            float off = yawOffset(tick);
+            turn(p, baseYaw + off, 180F);
+            p.rotationPitch = 30F + 45F * off / 180F;
+        }
 
         boolean facingForward = Math.abs(MathHelper.wrapAngleTo180_float(p.rotationYaw - baseYaw)) < 90F;
         press(mc.gameSettings.keyBindForward, facingForward);
@@ -140,7 +174,8 @@ public class TellyBridgeMod {
 
     private void turn(EntityPlayerSP p, float yaw, float pitch) {
         float diff = MathHelper.wrapAngleTo180_float(yaw - p.rotationYaw);
-        p.rotationYaw += MathHelper.clamp_float(diff, -90F, 90F);
+        p.rotationYaw += MathHelper.clamp_float(diff, -100F, 100F);
+        p.rotationYawHead = p.rotationYaw;
         p.rotationPitch += MathHelper.clamp_float(pitch - p.rotationPitch, -35F, 35F);
     }
 
