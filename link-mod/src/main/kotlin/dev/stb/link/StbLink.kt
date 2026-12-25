@@ -85,7 +85,8 @@ class StbLink : ModInitializer {
                 }
                 // Automation telemetry is explicitly authorized only in an integrated singleplayer world.
                 // Multiplayer servers always send 0, so the companion can refuse to run there.
-                val localOnly = mc.isSingleplayer() && !mc.theIntegratedServer.getPublic()
+                val integratedServer = mc.getIntegratedServer()
+                val localOnly = mc.isSingleplayer() && integratedServer != null && !integratedServer.getPublic()
                 sb.append(" ").append(if (localOnly) 1 else 0)
                 val bytes = sb.toString().toByteArray(Charsets.US_ASCII)
                 socket.send(DatagramPacket(bytes, bytes.size, target, 25577))
