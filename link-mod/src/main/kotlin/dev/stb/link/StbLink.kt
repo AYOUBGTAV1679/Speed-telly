@@ -20,7 +20,7 @@ import kotlin.math.sqrt
  * Link between the game and the Speed Telly Bridge app (singleplayer / private worlds).
  *
  * Game -> app, once per rendered frame, UDP 127.0.0.1:25577:
- *   STB4 yaw pitch screenOpen seq x y z onGround hit bx by bz side  lx ly lz  (pitch yaw placed) x5 speed faces, x5 flat faces
+ *   STB5 yaw pitch screenOpen seq x y z onGround hit bx by bz side  lx ly lz  (pitch yaw placed) x5 speed faces, x5 flat faces, singleplayer
  *   hit/bx/by/bz/side = block under the crosshair (side: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east)
  *   lx ly lz = the ledge the face list was computed for
  *   face pitch/yaw = the camera angles that put the crosshair on the centre of that face (raycast-checked, like BridgeAim of the original mod), NaN if unreachable
@@ -83,13 +83,16 @@ class StbLink : ModInitializer {
                     for (i in 0 until 5) appendFace(sb, mc, eye, reach, s, speedFace(s, i))
                     for (i in 0 until 5) appendFace(sb, mc, eye, reach, s, flatFace(s, i))
                 }
+                // Automation telemetry is explicitly authorized only in an integrated singleplayer world.
+                // Multiplayer servers always send 0, so the companion can refuse to run there.
+                sb.append(" ").append(if (mc.isSingleplayer()) 1 else 0)
                 val bytes = sb.toString().toByteArray(Charsets.US_ASCII)
                 socket.send(DatagramPacket(bytes, bytes.size, target, 25577))
             } catch (_: Throwable) {
                 // never let telemetry break the game
             }
         }
-        println("[StbLink] link ready: 127.0.0.1:25577 (out), 25578 (commands)")
+        println("[StbLink] STB5 link ready: 127.0.0.1:25577 (out), 25578 (commands)")
     }
 
     // ---- faces, same layout as BridgeAim of the original mod
