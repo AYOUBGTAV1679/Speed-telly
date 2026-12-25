@@ -58,6 +58,13 @@ jobs:
           ls -la reljars
           gh release view latest >/dev/null 2>&1 || gh release create latest --target main --title "Latest build" --notes "SpeedTellyBridge.exe + Weave loader + Weave API + StbLink mod. Setup: LINK-SETUP-AR.md"
           gh release upload latest reljars/* --clobber
+      - name: Upload Lunar 1.8.9 package
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: SpeedTelly-StbLink-Lunar-1.8.9
+          path: reljars/*
+          if-no-files-found: error
       - name: Publish jars and log to branch link-build
         if: always()
         run: |
