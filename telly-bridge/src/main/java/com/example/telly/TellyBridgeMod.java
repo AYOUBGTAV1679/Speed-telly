@@ -33,7 +33,10 @@ public class TellyBridgeMod {
     private BlockPos start;   // the block under the player when starting
     private int placed;       // blocks placed in front of start
     private int tick;          // position inside the current cycle
-    private static final int CYCLE = 20;
+    // Values tuned in a simulation of 1.8.9 movement
+    private static final int PLACE_FROM = 2, RETURN_AT = 14, RETURN_TICKS = 3, TURN_TICKS = 5;
+    private static final double EDGE_JUMP = -0.45, EDGE_STOP = -0.2;
+    private boolean turning;
     private float baseYaw;
 
     // Share of the turn done at each eighth of its duration
@@ -48,8 +51,8 @@ public class TellyBridgeMod {
 
     // Degrees away from forward at any moment of the cycle (in ticks)
     private static float yawOffset(double t) {
-        if (t < 10) return (float) (180 * curve(TO_BLOCKS, (t - 1) / 3));
-        return (float) (180 * (1 - curve(TO_FORWARD, (t - 16) / 3)));
+        if (t < 10) return (float) (180 * curve(TO_BLOCKS, t / TURN_TICKS));
+        return (float) (180 * (1 - curve(TO_FORWARD, (t - RETURN_AT) / RETURN_TICKS)));
     }
 
     private int frameTick;
@@ -65,7 +68,7 @@ public class TellyBridgeMod {
         float yaw = fromYaw + (toYaw - fromYaw) * t;
         float pitch = fromPitch + (toPitch - fromPitch) * t;
         double time = frameTick - 1 + t;
-        if (frameTick >= 1 && (frameTick <= 3 || frameTick >= 17)) {
+        if (turning) {
             float off = yawOffset(time);
             yaw = toYaw + MathHelper.wrapAngleTo180_float(baseYaw + off - toYaw);
             pitch = 30F + 45F * off / 180F;
@@ -109,20 +112,28 @@ public class TellyBridgeMod {
         // Wait for the landing before starting the next jump
         if (tick == 0 && !p.onGround) return;
 
-        // Cycle measured from the video: short forward look, eased 3-tick turns
-        boolean lookBack = tick >= 4 && tick <= 16;
+        // How close the player is to the far edge of the last block (0 = at the edge)
+        double lead = (p.posX - (start.getX() + 0.5)) * dir.getFrontOffsetX()
+                    + (p.posZ - (start.getZ() + 0.5)) * dir.getFrontOffsetZ() - placed - 0.5;
+
+        // Keep facing the blocks until landed and near enough to the edge for the next jump
+        boolean waiting = tick == RETURN_AT && !(p.onGround && lead >= EDGE_JUMP);
+        boolean lookBack = waiting || (tick >= PLACE_FROM && tick < RETURN_AT);
+
         fromYaw = p.rotationYaw;
         fromPitch = p.rotationPitch;
         frameTick = tick;
+        turning = !lookBack;
         if (!lookBack) {
             float off = yawOffset(tick);
-            turn(p, baseYaw + off, 180F);
+            turn(p, baseYaw + off, p.rotationPitch);
             p.rotationPitch = 30F + 45F * off / 180F;
         }
 
         boolean facingForward = Math.abs(MathHelper.wrapAngleTo180_float(p.rotationYaw - baseYaw)) < 90F;
-        press(mc.gameSettings.keyBindForward, facingForward);
-        press(mc.gameSettings.keyBindBack, !facingForward);
+        boolean hold = p.onGround && tick != 0 && lead > EDGE_STOP;  // don't walk off the edge
+        press(mc.gameSettings.keyBindForward, !hold && facingForward);
+        press(mc.gameSettings.keyBindBack, !hold && !facingForward);
         press(mc.gameSettings.keyBindSprint, true);
         press(mc.gameSettings.keyBindJump, tick == 0);
 
@@ -130,7 +141,7 @@ public class TellyBridgeMod {
         toYaw = p.rotationYaw;
         toPitch = p.rotationPitch;
         smoothing = true;
-        tick = (tick + 1) % CYCLE;
+        if (!waiting) tick = (tick + 1) % (RETURN_AT + RETURN_TICKS);
     }
 
     private void begin(EntityPlayerSP p) {
@@ -138,7 +149,9 @@ public class TellyBridgeMod {
         dir = p.getHorizontalFacing();
         baseYaw = dir.getHorizontalIndex() * 90F;
         start = new BlockPos(p.posX, p.posY - 0.5, p.posZ);
-        if (mc.theWorld.isAirBlock(start)) return;
+        // Allow standing over the edge, but require open air ahead
+        if (mc.theWorld.isAirBlock(start)) start = start.offset(dir.getOpposite());
+        if (mc.theWorld.isAirBlock(start) || !mc.theWorld.isAirBlock(start.offset(dir))) return;
         placed = 0;
         tick = 0;
         active = true;
