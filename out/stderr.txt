@@ -1,0 +1,4 @@
+D:\a\Speed-telly\Speed-telly\tools\e2e_test.py:23: DeprecationWarning: mss.mss is deprecated and will be removed in a future release; use mss.MSS instead
+  with mss.mss() as s: mss.tools.to_png(*(lambda g: (g.rgb, g.size))(s.grab(s.monitors[1])), output=f"{OUT}/{name}.png")
+D:\a\Speed-telly\Speed-telly\tools\e2e_test.py:23: DeprecationWarning: mss.mss is deprecated and will be removed in a future release; use mss.MSS instead
+  with mss.mss() as s: mss.tools.to_png(*(lambda g: (g.rgb, g.size))(s.grab(s.monitors[1])), output=f"{OUT}/{name}.png")

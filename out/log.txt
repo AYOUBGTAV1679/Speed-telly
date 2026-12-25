@@ -1,0 +1,56 @@
+CHECK window_found: PASS - Minecraft 1.8.9 (fake, CI test)
+foreground after focus_game: True; game focused (SDL): True
+game in foreground: True
+before calibration: asked 25, real pitch 58.7
+CHECK uncalibrated_is_wrong: PASS - real pitch 58.7 (wanted 25)
+Auto-calibrate: switching to the game in 3 s. Stand still, look LEVEL at the horizon, scene with objects.
+Auto-calibrate OK: mouse scale = 2.075, 0.00 px/deg (match quality 0.30). Saved.
+@scale=2.0748
+CHECK scale_measured: PASS - mouse_scale 2.0748 expected 2.075
+game in foreground: True
+CHECK pitch_after_calibration: FAIL - real pitch 42.80 (wanted 25)
+CHECK yaw_90_turn: PASS - turned 90.0 deg (wanted 90)
+CHECK vision_pitch: FAIL - error vs real pitch: 18.41 (measured 24.4)
+game in foreground: True
+pitch fix: saw 32.0, wanted 25.5
+opener4: 16 clicks, ~30.8 CPS
+CHECK segment0: PASS - pitch 25.8 (expect 20-34), yaw drift 0.0
+speed: 12 clicks, ~29.5 CPS
+CHECK segment1: PASS - pitch 30.1 (expect 20-34), yaw drift 0.0
+speed: 13 clicks, ~30.5 CPS
+CHECK segment2: PASS - pitch 29.4 (expect 20-34), yaw drift -0.0
+CHECK B_link_connected: PASS - UDP angles received from the stand-in game
+Link calibrate OK: mouse scale 1.0000 -> 2.0804 (exact, from the game's own angles). Saved.
+@scale=2.0804
+CHECK B_link_scale: PASS - mouse_scale 2.0804 expected 2.075
+CHECK B_link_pitch: PASS - real pitch 33.04 (wanted 33)
+opener4: 16 clicks, ~30.0 CPS
+CHECK B_segment0: PASS - pitch 27.5, yaw drift 0.00
+speed: 13 clicks, ~30.2 CPS
+CHECK B_segment1: PASS - pitch 33.6, yaw drift -0.00
+speed: 13 clicks, ~30.1 CPS
+CHECK B_segment2: PASS - pitch 31.2, yaw drift 0.00
+speed: 13 clicks, ~31.0 CPS
+CHECK B_segment3: PASS - pitch 31.7, yaw drift 0.00
+opener4: 16 clicks, ~30.7 CPS
+speed: 13 clicks, ~29.3 CPS
+speed: 12 clicks, ~28.8 CPS
+speed: 14 clicks, ~31.1 CPS
+speed: 13 clicks, ~30.4 CPS
+crosshair_aim OFF: 16 clicks on a valid face, 52 wasted
+opener4: 0 clicks, ~30.4 CPS
+speed: 11 clicks, ~30.1 CPS
+pitch fix: saw 22.8, wanted 21.2
+speed: 1 clicks, ~30.1 CPS
+speed: 1 clicks, ~30.1 CPS
+speed: 1 clicks, ~30.1 CPS
+CHECK C_crosshair_aim: PASS - aim ON: 14 valid clicks, 0 wasted (aim OFF was 16 valid, 52 wasted)
+opener4: 11 clicks, ~31.2 CPS
+speed: 1 clicks, ~31.2 CPS
+speed: 1 clicks, ~31.2 CPS
+speed: 1 clicks, ~31.2 CPS
+speed: 1 clicks, ~31.2 CPS
+speed: 0 clicks, ~31.2 CPS
+CHECK D_face_aim: PASS - exact face pitch+yaw: 15 valid clicks, 0 wasted (face at 60-62 deg and yaw tolerance 3 deg: only the exact aim can hit)
+run log saved: C:\Users\runneradmin\stb_logs\run_20261225_191713.csv
+CHECK D_run_log: PASS - 241 rows in run_20261225_191713.csv
