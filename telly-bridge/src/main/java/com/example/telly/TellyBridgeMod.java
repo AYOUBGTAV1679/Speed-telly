@@ -30,6 +30,22 @@ public class TellyBridgeMod {
     private static final int CYCLE = 20;
     private float baseYaw;
 
+    // Degrees away from forward on each tick of the cycle
+    private static final float[] TURN = {0, 0, 45, 120, 180, 180, 180, 180, 180, 180,
+                                         180, 180, 180, 180, 180, 180, 180, 135, 60, 0};
+    private float fromYaw, fromPitch, toYaw, toPitch;
+    private boolean smoothing;
+
+    // Interpolate the camera between ticks so turns are not choppy
+    @SubscribeEvent
+    public void onRender(TickEvent.RenderTickEvent e) {
+        EntityPlayerSP p = mc.thePlayer;
+        if (e.phase != TickEvent.Phase.START || !smoothing || !active || p == null) return;
+        float t = e.renderTickTime;
+        p.rotationYaw = p.prevRotationYaw = fromYaw + (toYaw - fromYaw) * t;
+        p.rotationPitch = p.prevRotationPitch = fromPitch + (toPitch - fromPitch) * t;
+    }
+
     @Mod.EventHandler
     public void init(FMLInitializationEvent e) {
         ClientRegistry.registerKeyBinding(toggle);
@@ -42,6 +58,11 @@ public class TellyBridgeMod {
         EntityPlayerSP p = mc.thePlayer;
         if (p == null || mc.theWorld == null) { active = false; return; }
 
+        if (smoothing) {
+            p.rotationYaw = toYaw;
+            p.rotationPitch = toPitch;
+            smoothing = false;
+        }
         if (!toggle.isKeyDown()) {
             if (active) stop();
             return;
@@ -59,10 +80,11 @@ public class TellyBridgeMod {
         // Wait for the landing before starting the next jump
         if (tick == 0 && !p.onGround) return;
 
-        // Cycle read from the video: ticks 0-2 forward, 3-17 looking back, 18-19 turning forward
-        boolean lookBack = tick >= 3 && tick <= 17;
-        float pitch = !lookBack ? 30F : (p.onGround ? 50F : 75F);
-        if (tick < 4 || !lookBack) turn(p, lookBack ? baseYaw + 180F : baseYaw, pitch);
+        // Cycle measured from the video: short forward look, eased 3-tick turns
+        boolean lookBack = tick >= 4 && tick <= 16;
+        fromYaw = p.rotationYaw;
+        fromPitch = p.rotationPitch;
+        if (!lookBack) turn(p, baseYaw + TURN[tick], tick <= 1 || tick == 19 ? 35F : 55F);
 
         boolean facingForward = Math.abs(MathHelper.wrapAngleTo180_float(p.rotationYaw - baseYaw)) < 90F;
         press(mc.gameSettings.keyBindForward, facingForward);
@@ -70,7 +92,10 @@ public class TellyBridgeMod {
         press(mc.gameSettings.keyBindSprint, true);
         press(mc.gameSettings.keyBindJump, tick == 0);
 
-        if (tick >= 4 && tick <= 17) placeNext(p);
+        if (lookBack) placeNext(p);
+        toYaw = p.rotationYaw;
+        toPitch = p.rotationPitch;
+        smoothing = true;
         tick = (tick + 1) % CYCLE;
     }
 
