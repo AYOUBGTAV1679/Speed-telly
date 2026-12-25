@@ -68,7 +68,7 @@ class StbLink : ModInitializer {
                 }
                 val sb = StringBuilder()
                 sb.append(String.format(
-                    Locale.ROOT, "STB4 %.4f %.4f %d %d %.4f %.4f %.4f %d %d %d %d %d %d",
+                    Locale.ROOT, "STB5 %.4f %.4f %d %d %.4f %.4f %.4f %d %d %d %d %d %d",
                     player.rotationYaw, player.rotationPitch, if (mc.currentScreen != null) 1 else 0, seq++,
                     player.posX, player.posY, player.posZ, if (player.onGround) 1 else 0, hit, bx, by, bz, side
                 ))
