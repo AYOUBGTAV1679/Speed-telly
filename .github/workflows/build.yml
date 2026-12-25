@@ -1,0 +1,21 @@
+name: build
+on: push
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '8' }
+      - run: |
+          curl -sSLo /tmp/g.zip https://services.gradle.org/distributions/gradle-2.7-bin.zip
+          unzip -q /tmp/g.zip -d /tmp
+          /tmp/gradle-2.7/bin/gradle setupCiWorkspace build --stacktrace 2>&1 | tee build.log
+        shell: bash
+      - if: always()
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if ls build/libs/*.jar; then gh release create "v${{ github.run_number }}" build/libs/*.jar --notes build
+          else tail -n 80 build.log > error.txt; gh release create "fail${{ github.run_number }}" error.txt --notes failed; fi
