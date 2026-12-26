@@ -3,6 +3,7 @@ public class ave {
   public String zzTitle = "x";
   public volatile bew qwerty;
   public bzy mo = new bzy();
+  public rg render = new rg();
   public wld level = new wld();
   public Object a(Runnable r) { return null; }
   public static void main(String[] a) throws Exception {
@@ -33,8 +34,24 @@ class vv { public int a = 3, b = 4, c = 5; }
 class bpos extends vv { }
 
 class bps { public int x,y,z; public bps(int x,int y,int z){this.x=x;this.y=y;this.z=z;} }
-class bst { boolean full; bst(boolean f){full=f;} public boolean m(){return full;} }
+interface alz { blk g(); java.util.Collection<Object> c(); }
+class blk {
+  final boolean full; blk(boolean f){full=f;}
+  public boolean a(){return true;}        // true for air too (like requiresUpdates)
+  public boolean b(){return !full;}       // opposite
+  public boolean c(){return false;}       // never
+  public boolean d(){return full;}        // the solid query
+  public boolean e(){return full;}
+  public boolean f(){return true;}
+  public boolean g(){return full;}
+}
+class bst implements alz {
+  final blk b; bst(boolean f){b=new blk(f);}
+  public blk g(){return b;}
+  public java.util.Collection<Object> c(){return new java.util.ArrayList<Object>();}
+}
+class rg { public java.util.Set<Object> s(bps p){ return new java.util.HashSet<Object>(); } }
 class wld {
   static final bst AIR=new bst(false), STONE=new bst(true);
-  public bst q(bps p){ return p.y<64 ? STONE : AIR; }
+  public alz q(bps p){ return p.y<64 ? STONE : AIR; }
 }
