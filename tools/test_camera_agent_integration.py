@@ -26,7 +26,9 @@ assert "client.panic_core()" in main_text
 assert "client.close()" in main_text
 assert "Attach to Minecraft" in main_text
 assert "PANIC" in main_text
-assert "Engine(" not in main_text
+# The only engine allowed is the version-19 one, and only when it is fed by the game's real view.
+assert main_text.count("Engine(") == main_text.count("openloop19.Engine(") <= 1
+assert "run.view = client.frame" in main_text
 assert "ScreenStateReader" not in APP.split("def main():", 1)[0]
 assert {"attach", "connected", "core_status", "panic_core", "close"} <= client_methods
 assert "self.session()" not in main_text
