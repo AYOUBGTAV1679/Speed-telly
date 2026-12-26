@@ -73,15 +73,33 @@ TO_BLOCKS = ((0, .006, .079, .232, .514, .729, .921, .989, 1), (0, .027, .128, .
              (0, .040, .149, .389, .617, .823, .960, .998, 1))
 
 
-def table_ease(tbl, x):
-    """Smooth (cubic Hermite) interpolation through the mod's 9-point travel table."""
-    if x <= 0: return 0.0
-    if x >= 1: return 1.0
-    i = min(7, int(x * 8)); u = x * 8 - i
-    p0, p1 = tbl[i], tbl[i + 1]
-    m0 = (tbl[i + 1] - tbl[i - 1]) / 2 if i > 0 else (tbl[1] - tbl[0])
-    m1 = (tbl[i + 2] - tbl[i]) / 2 if i < 7 else (tbl[8] - tbl[7])
-    return (2*u**3 - 3*u**2 + 1) * p0 + (u**3 - 2*u**2 + u) * m0 + (-2*u**3 + 3*u**2) * p1 + (u**3 - u**2) * m1
+# Exact turn shape of the mod (TurnPath.useReferenceStroke): Bezier through the table, blended with a
+# straight line and a ramped cruise when turning towards the blocks. Checked against the Java in 330 points.
+def _ramped(t, ramp):
+    area, edge = 1 - ramp, min(t, 1 - t)
+    if edge < ramp:
+        d = (edge - ramp / math.pi * math.sin(math.pi * edge / ramp)) / (2 * area)
+        return d if t < .5 else 1 - d
+    return (t - ramp / 2) / area
+
+
+def turn_progress(to_blocks, mix, t):
+    """TurnPath.useReferenceStroke + progress(), for t in 0..1."""
+    if t <= 0:
+        return 0.0
+    if t >= 1:
+        return 1.0
+    family = TO_BLOCKS if to_blocks else TO_FORWARD
+    first = min(1, int(mix))
+    points = [0.0, 0.0]
+    for i in range(9):
+        v = family[first][i] + (mix - first) * (family[first + 1][i] - family[first][i])
+        points.append(.55 * v + .45 * i / 8 if to_blocks else v)
+    points += [1.0, 1.0]
+    while len(points) > 1:
+        points = [x + (y - x) * t for x, y in zip(points, points[1:])]
+    cruise = .80 if to_blocks else 0.0
+    return points[0] + cruise * (_ramped(t, .075 + .015 * mix) - points[0])
 
 
 # ---------------------------------------------------------------- game options
@@ -450,10 +468,10 @@ class Engine(threading.Thread):
             time.sleep(0.012); self.resync(pitch=p_start, yaw=self.heading0)
         gen = CPSGen(cfg["cps_min"], cfg["cps_max"], rng)
 
-        to_back, to_fwd = rng.choice(TO_BLOCKS), rng.choice(TO_FORWARD)
+        mix_back, mix_fwd = rng.uniform(0, 2), rng.uniform(0, 2)   # the mod draws nextDouble(2) for both
 
         def yaw_at(t):
-            a = table_ease(to_back, (t - b0) / (b1 - b0)); r = table_ease(to_fwd, (t - f0) / (f1 - f0))
+            a = turn_progress(True, mix_back, (t - b0) / (b1 - b0)); r = turn_progress(False, mix_fwd, (t - f0) / (f1 - f0))
             return turn * (a - r)
         def pit_at(t):
             down = ramp(t, max(0, b0 - .06 * dur), b1 + .02 * dur); up = ramp(t, f0, f1)

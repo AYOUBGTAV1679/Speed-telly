@@ -35,3 +35,10 @@ bi = Sim(0.21, 0.17, invert=True); ei = S.Engine(bi, dict(S.DEFAULTS, auto_sens=
 ei.opt_invert = True; ei.cfg["auto_sens"] = True; ei.opt_sens = 0.5
 assert ei.calibrate_scale() and abs(ei.cpd_y) > 1
 print("feedback OK: closed loop within %.2f deg, open loop %.1f deg off" % (max(abs(b.yaw - 37.0), abs(b.pitch - e.pitch_deg)), err_open))
+
+import lunar_bridge as L
+for to_blocks in (True, False):
+    for mix in (0.0, .4, 1.0, 1.7, 2.0):
+        for i in range(0, 41):
+            assert abs(S.turn_progress(to_blocks, mix, i / 40) - L.turn_progress(to_blocks, mix, i / 40)) < 1e-12
+print("turn curve identical to the verified port")
