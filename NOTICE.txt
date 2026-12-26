@@ -1,0 +1,28 @@
+Speed Telly Bridge — standalone EXE / dynamically attached Minecraft core
+
+This distribution embeds the Forge 1.8.9 implementation of Speed Telly 1.7.13
+from DanielAtiasYT/speed-telly, pinned at commit:
+d0a73413beb503c942275294a475cc39cfc1e728
+
+Original credits:
+- Original developer: DanielAtias
+- Playtester: GriGlow
+- Security guardian: aliaggah
+
+The embedded Speed Telly code is licensed under GNU GPL version 3 only.
+Its original LICENSE and NOTICE are retained in the embedded JAR. The
+standalone build adjusts the server-policy readiness check because a coremod
+cannot be registered after Forge's startup scan. The Agent then retransforms
+both GuiConnecting constructors to restore the original early blocked-host
+rejection, retaining the pinned host digest and in-game session check. If both
+constructor guards cannot be installed, the embedded core refuses to activate.
+The Agent loads the embedded client core into an already-running Forge 1.8.9
+JVM and does not install a Speed Telly JAR in the instance's mods directory.
+
+The surrounding Camera Agent / launcher integration is a separate component.
+Keep this notice and provide the corresponding source and build instructions
+when redistributing the combined package. Do not imply that DanielAtias
+endorses this standalone wrapper.
+
+Upstream source and license:
+https://github.com/DanielAtiasYT/speed-telly/tree/d0a73413beb503c942275294a475cc39cfc1e728
