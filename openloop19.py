@@ -16,8 +16,10 @@ from __future__ import annotations
 import json, math, os, queue, random, sys, threading, time
 try:
     import flat_line                      # the mod's flat-row stroke planner (ported, checked against the Java)
+    import speed_finish                   # the mod's Speed-mode planner (ported, checked against the Java)
 except ImportError:
-    flat_line = None
+    flat_line = speed_finish = None
+FACING_NAME = {(0, 1): "south", (0, -1): "north", (1, 0): "east", (-1, 0): "west"}
 
 IS_WIN = sys.platform.startswith("win")
 APP_NAME = "SPEED TELLY BRIDGE \u2014 Windows Controller"
@@ -61,7 +63,7 @@ SEGMENTS = {
 }
 
 
-PLAN_KINDS = ("opener4", "flat")           # the modes that use the mod's flat stroke
+PLAN_KINDS = ("opener4", "flat", "speed", "speed4")   # flat modes use the flat stroke, the others the Speed planner
 
 
 def cardinal(yaw):
@@ -495,7 +497,7 @@ class Engine(threading.Thread):
             start = self.read_state()
         why = "no plan"
         d = cell = support_y = None
-        if kind in PLAN_KINDS and flat_line and cfg.get("planner", True) and start and self.heading0 is not None:
+        if kind in PLAN_KINDS and flat_line and speed_finish and cfg.get("planner", True) and start and self.heading0 is not None:
             d = cardinal(self.heading0)
             if d is None: why = "heading is not along an axis"
             elif not start.get("ground"): why = "not on the ground at takeoff"
@@ -521,14 +523,9 @@ class Engine(threading.Thread):
 
         def pose(t):
             """Where the camera should be: (yaw change from the segment start, pitch)."""
-            if "line" not in pl or t < pl["t0"]: return yaw_at(t), pit_at(t)
-            line = pl["line"]
-            if t < f0:
-                pitch = line.pitch((t - pl["t0"]) * 20 * flat_line.STEP)
-                return line.yaw(pitch) - pl["y0"], pitch
-            if "hand" not in pl:
-                pitch = line.pitch((f0 - pl["t0"]) * 20 * flat_line.STEP)
-                pl["hand"] = (line.yaw(pitch) - pl["y0"], pitch)
+            if "pitch" not in pl or t < pl["t0"]: return yaw_at(t), pit_at(t)
+            if t < f0: return pl["yaw"](t), pl["pitch"](t)
+            if "hand" not in pl: pl["hand"] = (pl["yaw"](f0), pl["pitch"](f0))
             yaw0, pitch0 = pl["hand"]
             return yaw0 * (1 - turn_progress(False, mix_fwd, (t - f0) / (f1 - f0))), pitch0 + (p_end - pitch0) * ramp(t, f0, f1)
 
@@ -540,25 +537,46 @@ class Engine(threading.Thread):
             now = time.perf_counter(); t = now - t0
             if t >= dur: break
             if not self.b.game_foreground(): break
-            if planning and "line" not in pl and "tried" not in pl:
+            if planning and "pitch" not in pl and "tried" not in pl:
                 if before is None and t >= b1 - 0.05: before = self.read_state()
                 if before is not None and t >= b1:
                     pl["tried"] = True; now_state = self.read_state()
                     if now_state:
                         dt = max(1e-3, now_state["t"] - before["t"])
                         vx, vz = ((now_state[k] - before[k]) / dt * 0.05 for k in ("x", "z"))
-                        side = rng.choice((-1, 1))
-                        line = flat_line.plan((now_state["x"], now_state["y"], now_state["z"]), (vx, now_state["my"], vz),
-                                              support_y + 1, (cell[0], support_y, cell[1]), d, now_state["yaw"], now_state["pitch"],
-                                              now_state["yaw"] + side * rng.uniform(1.5, 4.5),
-                                              side * rng.uniform(.55, 1.3) * rng.choice((1, -1)))
-                        if line and line.b < 89.5:
-                            pl.update(line=line, t0=t, y0=start["yaw"])
+                        pos, vel = (now_state["x"], now_state["y"], now_state["z"]), (vx, now_state["my"], vz)
+                        ledge = (cell[0], support_y, cell[1])
+                        ok = False
+                        if kind in ("opener4", "flat"):
+                            side = rng.choice((-1, 1))
+                            line = flat_line.plan(pos, vel, support_y + 1, ledge, d, now_state["yaw"], now_state["pitch"],
+                                                  now_state["yaw"] + side * rng.uniform(1.5, 4.5),
+                                                  side * rng.uniform(.55, 1.3) * rng.choice((1, -1)))
+                            if line and line.b < 89.5:
+                                tp, y0 = t, start["yaw"]
+                                pl.update(t0=tp, pitch=lambda tt, ln=line, tp=tp: ln.pitch((tt - tp) * 20 * flat_line.STEP),
+                                          yaw=lambda tt, ln=line, tp=tp, y0=y0: ln.yaw(ln.pitch((tt - tp) * 20 * flat_line.STEP)) - y0)
+                                why, ok = f"planned {line.blocks} blocks, end pitch {line.b:.1f}", True
+                            else: why = "no stroke fits this jump"
+                        else:                                   # Speed: the mod's look through four contacts, then the dip
+                            aim = speed_finish.BridgeAim((cell[0], support_y - 1, cell[1]), FACING_NAME[d])   # Speed's ledge is the block under the one you stand on
+                            plan_yaw = now_state["yaw"]
+                            fin = speed_finish.SpeedFinish(aim, pos, vel, False, now_state["pitch"], plan_yaw)
+                            look = fin.classic_look(0, False, False)
+                            if look:
+                                tp, p_now = t, now_state["pitch"]
+                                reach = max(0.05, (look.turn_ticks - 1) * 0.05)
+                                span = max(0.05, (look.dip_until - look.dip_from) * 0.05)
+                                pl.update(t0=tp, yaw=lambda tt: yaw_at(tt),
+                                          pitch=lambda tt, tp=tp, p_now=p_now, lk=look, reach=reach, span=span:
+                                              p_now + (lk.pitch - p_now) * smooth((tt - tp) / reach)
+                                              + lk.dip * smooth((tt - tp - lk.dip_from * 0.05) / span))
+                                why, ok = f"planned look {look.pitch:.1f} dip {look.dip:.1f}", True
+                            else: why = "no look fits this jump"
+                        if ok:
                             sx = int(round((now_state["yaw"] - start["yaw"]) * cpd))     # dead reckoning back onto the truth
                             sy = int(round((now_state["pitch"] - p_start) * cpd_y))
-                            why = f"planned {line.blocks} blocks, end pitch {line.b:.1f}"
-                        else: why = "no stroke fits this jump"
-                    if "line" not in pl: pl["fail_t"] = t                     # fall back to the timed look-down
+                    if "pitch" not in pl: pl["fail_t"] = t                       # fall back to the timed look-down
             yd, pt = pose(t)
             dx = int(round(yd * cpd)) - sx; dy = int(round((pt - p_start) * cpd_y)) - sy
             if dx or dy: self.mv(dx, dy); sx += dx; sy += dy
