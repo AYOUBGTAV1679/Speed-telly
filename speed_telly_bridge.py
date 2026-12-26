@@ -24,6 +24,7 @@ import time
 import jvm_discovery
 import game_input
 import lunar_bridge
+import openloop19
 import mouse_look
 
 APP_NAME = "SPEED TELLY BRIDGE — Standalone Launcher"
@@ -447,20 +448,23 @@ def main():
         bridge_stop.clear()
         threading.Thread(target=bridge_job, args=(countdown,), name="SpeedTellyLunarBridge", daemon=True).start()
 
+    engine = {"run": None}
+
     def b_key_job():
-        was_down = False
+        """Lunar only (with Forge, B belongs to the embedded mod): run the version-19 engine, fed by what
+        the game really shows, so it measures the mouse scale and corrects drift. Hold B to run, END stops."""
         while not state["closing"]:
-            down = game_input.toggle_key_down()
-            # Lunar only: with Forge, B belongs to the embedded mod.
-            if down and not was_down and str(state["core"]).startswith("NO_FORGE"):
-                if bridge_running.is_set():
-                    bridge_stop.set()
-                else:
-                    cand = next((c for c in list(found.values()) if c.hwnd == game_input.foreground_window()), None)
-                    if cand:
-                        start_bridge(countdown=False)
-            was_down = down
-            time.sleep(0.02)
+            if engine["run"] is None and str(state["core"]).startswith("NO_FORGE"):
+                backend = openloop19.Win32Backend() if sys.platform == "win32" else openloop19.Backend()
+                run = openloop19.Engine(backend, openloop19.load_cfg(), lambda m: messages.put(("LOG", m)))
+                run.view = client.frame
+                run.armed = True
+                run.start()
+                engine["run"] = run
+                messages.put(("LOG", "Lunar mode ready: hold B to run, END to stop, ] changes the turn side."))
+            time.sleep(0.25)
+        if engine["run"] is not None:
+            engine["run"].quit = True
 
     ttk.Button(bridge_frame, text="Start bridge (5 s countdown)", command=start_bridge).pack(side="left", padx=6, pady=6)
     ttk.Button(bridge_frame, text="Stop", command=bridge_stop.set).pack(side="left", padx=6, pady=6)
