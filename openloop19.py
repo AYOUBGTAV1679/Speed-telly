@@ -14,6 +14,10 @@ Intended for singleplayer / your own private world or a server whose owner allow
 """
 from __future__ import annotations
 import json, math, os, queue, random, sys, threading, time
+try:
+    import flat_line                      # the mod's flat-row stroke planner (ported, checked against the Java)
+except ImportError:
+    flat_line = None
 
 IS_WIN = sys.platform.startswith("win")
 APP_NAME = "SPEED TELLY BRIDGE \u2014 Windows Controller"
@@ -55,6 +59,17 @@ SEGMENTS = {
     "speed":   dict(key="t_speed",   back=(.08, .34), place=(.32, .76), fwd=(.76, .97), fp=(20, 34), pp=(76, 84)),
     "speed4":  dict(key="t_speed4",  back=(.08, .34), place=(.32, .74), fwd=(.74, .97), fp=(20, 34), pp=(76, 84)),
 }
+
+
+PLAN_KINDS = ("opener4", "flat")           # the modes that use the mod's flat stroke
+
+
+def cardinal(yaw):
+    """Row direction (dx, dz) when the heading is within 10 degrees of an axis, else None."""
+    a = yaw % 360
+    for c, d in ((0, (0, 1)), (90, (-1, 0)), (180, (0, -1)), (270, (1, 0))):
+        if abs((a - c + 180) % 360 - 180) <= 10: return d
+    return None
 
 
 def smooth(x: float) -> float:
@@ -357,6 +372,16 @@ class Engine(threading.Thread):
         except Exception:
             return None
 
+    def read_state(self):
+        """Full view of the game ({yaw, pitch, x, y, z, my, ground}) plus a timestamp, or None."""
+        if not self.view: return None
+        try:
+            v = self.view()
+            if not v or "x" not in v: return None
+            return dict(v, t=time.perf_counter())
+        except Exception:
+            return None
+
     def calibrate_scale(self):
         """Move the camera by a known number of counts and read how far it really turned."""
         if not self.read_view(): return False
@@ -464,8 +489,21 @@ class Engine(threading.Thread):
         lag = rng.uniform(.05, .10)
         b0, b1 = (x * dur for x in P["back"]); k0, k1 = (x * dur for x in P["place"]); f0, f1 = (x * dur for x in P["fwd"])
         cpd, cpd_y = self.cpd("x"), self.cpd("y"); sx = sy = 0
+        start = None
         if self.view:                                          # start every jump from the true pose
             time.sleep(0.012); self.resync(pitch=p_start, yaw=self.heading0)
+            start = self.read_state()
+        why = "no plan"
+        d = cell = support_y = None
+        if kind in PLAN_KINDS and flat_line and cfg.get("planner", True) and start and self.heading0 is not None:
+            d = cardinal(self.heading0)
+            if d is None: why = "heading is not along an axis"
+            elif not start.get("ground"): why = "not on the ground at takeoff"
+            else:
+                cell, support_y = (math.floor(start["x"]), math.floor(start["z"])), math.floor(start["y"] - 1e-3)
+                why = None
+        planning = why is None and cell is not None
+        pl = {"pre": rng.uniform(52, 61)} if planning else {}; before = None
         gen = CPSGen(cfg["cps_min"], cfg["cps_max"], rng)
 
         mix_back, mix_fwd = rng.uniform(0, 2), rng.uniform(0, 2)   # the mod draws nextDouble(2) for both
@@ -475,7 +513,24 @@ class Engine(threading.Thread):
             return turn * (a - r)
         def pit_at(t):
             down = ramp(t, max(0, b0 - .06 * dur), b1 + .02 * dur); up = ramp(t, f0, f1)
-            return p_start + (pp - p_start) * down + (p_end - pp) * up
+            level = pp
+            if "pre" in pl:                      # flat jumps look down only to the mod's 52-61 until a stroke is planned
+                level = pl["pre"]
+                if "fail_t" in pl: level += (pp - pl["pre"]) * smooth((t - pl["fail_t"]) / 0.08)
+            return p_start + (level - p_start) * down + (p_end - level) * up
+
+        def pose(t):
+            """Where the camera should be: (yaw change from the segment start, pitch)."""
+            if "line" not in pl or t < pl["t0"]: return yaw_at(t), pit_at(t)
+            line = pl["line"]
+            if t < f0:
+                pitch = line.pitch((t - pl["t0"]) * 20 * flat_line.STEP)
+                return line.yaw(pitch) - pl["y0"], pitch
+            if "hand" not in pl:
+                pitch = line.pitch((f0 - pl["t0"]) * 20 * flat_line.STEP)
+                pl["hand"] = (line.yaw(pitch) - pl["y0"], pitch)
+            yaw0, pitch0 = pl["hand"]
+            return yaw0 * (1 - turn_progress(False, mix_fwd, (t - f0) / (f1 - f0))), pitch0 + (p_end - pitch0) * ramp(t, f0, f1)
 
         self.press("sprint", True)
         t0 = time.perf_counter(); jump_off = t0 + rng.uniform(.055, .085)
@@ -485,7 +540,27 @@ class Engine(threading.Thread):
             now = time.perf_counter(); t = now - t0
             if t >= dur: break
             if not self.b.game_foreground(): break
-            dx = int(round(yaw_at(t) * cpd)) - sx; dy = int(round((pit_at(t) - p_start) * cpd_y)) - sy
+            if planning and "line" not in pl and "tried" not in pl:
+                if before is None and t >= b1 - 0.05: before = self.read_state()
+                if before is not None and t >= b1:
+                    pl["tried"] = True; now_state = self.read_state()
+                    if now_state:
+                        dt = max(1e-3, now_state["t"] - before["t"])
+                        vx, vz = ((now_state[k] - before[k]) / dt * 0.05 for k in ("x", "z"))
+                        side = rng.choice((-1, 1))
+                        line = flat_line.plan((now_state["x"], now_state["y"], now_state["z"]), (vx, now_state["my"], vz),
+                                              support_y + 1, (cell[0], support_y, cell[1]), d, now_state["yaw"], now_state["pitch"],
+                                              now_state["yaw"] + side * rng.uniform(1.5, 4.5),
+                                              side * rng.uniform(.55, 1.3) * rng.choice((1, -1)))
+                        if line and line.b < 89.5:
+                            pl.update(line=line, t0=t, y0=start["yaw"])
+                            sx = int(round((now_state["yaw"] - start["yaw"]) * cpd))     # dead reckoning back onto the truth
+                            sy = int(round((now_state["pitch"] - p_start) * cpd_y))
+                            why = f"planned {line.blocks} blocks, end pitch {line.b:.1f}"
+                        else: why = "no stroke fits this jump"
+                    if "line" not in pl: pl["fail_t"] = t                     # fall back to the timed look-down
+            yd, pt = pose(t)
+            dx = int(round(yd * cpd)) - sx; dy = int(round((pt - p_start) * cpd_y)) - sy
             if dx or dy: self.mv(dx, dy); sx += dx; sy += dy
             if "jump" and now >= jump_off: self.press("jump", False)
             self.travel_keys(yaw_at(max(0.0, t - lag)))
@@ -500,7 +575,8 @@ class Engine(threading.Thread):
             elif k0 <= t <= k1: wake = min(wake, nxt)
             self.wait_until(wake)
         # land exactly on the final pose so nothing drifts between segments
-        dx = int(round(yaw_at(dur) * cpd)) - sx; dy = int(round((pit_at(dur) - p_start) * cpd_y)) - sy
+        yd, pt = pose(dur)
+        dx = int(round(yd * cpd)) - sx; dy = int(round((pt - p_start) * cpd_y)) - sy
         if dx or dy: self.mv(dx, dy)
         if self.rmb: self.b.mouse_button(False); self.rmb = False
         self.press("jump", False); self.travel_keys(0.0)
@@ -508,7 +584,7 @@ class Engine(threading.Thread):
         self.total_segments += 1
         if clicks > 1 and last_click > first_click:
             self.last_cps = (clicks - 1) / (last_click - first_click)
-        self.log(f"{kind}: {clicks} clicks, ~{self.last_cps:.1f} CPS")
+        self.log(f"{kind}: {clicks} clicks, ~{self.last_cps:.1f} CPS" + (f" [{why}]" if kind in PLAN_KINDS and self.view else ""))
 
     # --- main activation (hold key)
     def session(self):

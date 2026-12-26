@@ -98,6 +98,8 @@ jobs:
           if errorlevel 1 exit /b 1
           python tools/test_feedback_openloop.py
           if errorlevel 1 exit /b 1
+          python tools/test_planned_stroke.py
+          if errorlevel 1 exit /b 1
           set TARGET_JAVA=%JAVA_HOME_8_X64%\bin\java.exe
           set TARGET_ARCH=x64
           python tools/test_agent_live.py
