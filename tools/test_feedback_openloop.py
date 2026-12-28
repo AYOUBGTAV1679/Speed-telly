@@ -43,3 +43,16 @@ for to_blocks in (True, False):
         for i in range(0, 41):
             assert abs(S.turn_progress(to_blocks, mix, i / 40) - L.turn_progress(to_blocks, mix, i / 40)) < 1e-12
 print("camera OK: exact angles, no mouse, stops when the game refuses, turn curve verified")
+
+# 4. the trace file records what the game did
+import tempfile
+g = Game(); logs.clear(); e = engine(g)
+class St(Game):
+    def view(self): return {"yaw": self.yaw, "pitch": self.pitch, "x": 0.5, "y": 27.0, "z": 1.0, "my": 0.1, "ground": True}
+g = St(); e = engine(g)
+path = os.path.join(tempfile.gettempdir(), "stb-trace-test.txt")
+assert e.open_trace(path)
+e.segment("flat"); e.release_all(); e._trace.close()
+text = open(path).read()
+assert text.count(" S flat ") > 5 and "LOG flat:" in text, text[:300]
+print("trace file OK:", text.count(" S flat "), "samples")

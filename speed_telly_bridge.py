@@ -459,6 +459,9 @@ def main():
                 run = openloop19.Engine(backend, openloop19.load_cfg(), lambda m: messages.put(("LOG", m)))
                 run.view = client.frame
                 run.aim = client.aim
+                folder = os.path.join(os.path.expanduser("~"), "Desktop")
+                trace = os.path.join(folder if os.path.isdir(folder) else tempfile.gettempdir(), "SpeedTelly-trace.txt")
+                if run.open_trace(trace): messages.put(("LOG", "trace file (send it if something looks wrong): " + trace))
                 run.armed = True
                 run.start()
                 engine["run"] = run

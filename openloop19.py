@@ -315,7 +315,8 @@ if IS_WIN:
 class Engine(threading.Thread):
     def __init__(self, backend, cfg, log):
         super().__init__(daemon=True)
-        self.b, self.cfg, self.log = backend, cfg, log
+        self.b, self.cfg, self._raw_log = backend, cfg, log
+        self._trace, self._trace_size, self._tgt = None, 0, (0.0, 0.0)
         self.rng = random.Random()
         self.armed = False; self.quit = False; self.panic = False
         self.test_request = False; self.focus_request = False
@@ -332,6 +333,32 @@ class Engine(threading.Thread):
         self.halt = False
         self._last_aim = (None, None)
         self.reload_options()
+
+    # --- trace file: what the game really did, to send back for checking
+    def log(self, m):
+        self._raw_log(m); self.write_trace("LOG " + str(m))
+
+    def open_trace(self, path):
+        try:
+            self._trace = open(path, "w", encoding="utf-8"); self._trace_size = 0
+            self._trace.write("# unix_time  S kind seg_seconds view_yaw view_pitch x y z motion_y on_ground target_yaw/target_pitch clicks\n")
+            return True
+        except OSError:
+            self._trace = None; return False
+
+    def write_trace(self, text):
+        f = self._trace
+        if not f or self._trace_size > 5_000_000: return
+        try:
+            line = f"{time.time():.3f} {text}\n"; f.write(line); self._trace_size += len(line); f.flush()
+        except (OSError, ValueError):
+            self._trace = None
+
+    def sample(self, kind, t, clicks):
+        st = self.read_state()
+        if st: self.write_trace("S %s %.3f %.2f %.2f %.3f %.3f %.3f %.3f %d %.2f/%.2f %d" % (
+            kind, t, st["yaw"], st["pitch"], st["x"], st["y"], st["z"], st.get("my", 0.0), 1 if st.get("ground") else 0,
+            self._tgt[0], self._tgt[1], clicks))
 
     # --- helpers
     def reload_options(self):
@@ -406,7 +433,7 @@ class Engine(threading.Thread):
             self.halt = self.panic = True
             self.release_all()
             return
-        self._last_aim = (yaw, pitch)
+        self._last_aim = self._tgt = (yaw, pitch)
 
     def zero_pitch(self, to):
         to = max(-90.0, min(90.0, float(to)))
@@ -477,7 +504,7 @@ class Engine(threading.Thread):
         self.press("sprint", True)
         t0 = time.perf_counter(); jump_off = t0 + rng.uniform(.055, .085)
         if jump: self.press("jump", True)
-        nxt = t0 + k0 + rng.uniform(0, .012); up_at = 0.0; clicks = 0; first_click = last_click = None
+        nxt = t0 + k0 + rng.uniform(0, .012); up_at = 0.0; clicks = 0; first_click = last_click = None; last_trace = -1.0
         while not self.panic:
             now = time.perf_counter(); t = now - t0
             if t >= dur: break
@@ -521,6 +548,7 @@ class Engine(threading.Thread):
                     if "pitch" not in pl: pl["fail_t"] = t                       # fall back to the timed look-down
             yd, pt = pose(t)
             if base is not None: self.look(base + yd, pt)
+            if self._trace and t - last_trace >= 0.05: last_trace = t; self.sample(kind, t, clicks)
             if "jump" and now >= jump_off: self.press("jump", False)
             self.travel_keys(yaw_at(max(0.0, t - lag)))
             if self.rmb and now >= up_at: self.b.mouse_button(False); self.rmb = False
