@@ -83,31 +83,41 @@ jobs:
             & "$jdk\bin\jlink.exe" --module-path "$jdk\jmods" --add-modules java.base,jdk.attach --strip-debug --no-header-files --no-man-pages --output "camera-agent\runtime-$($arch.ToLower())"
             if ($LASTEXITCODE -ne 0) { throw "jlink failed for $arch" }
           }
-      - name: Test launcher and native integration
+      - name: Install PyInstaller and compile
         shell: cmd
         run: |
           python -m pip install pyinstaller
-          python -m py_compile speed_telly_bridge.py jvm_discovery.py tools/test_agent_live.py
-          python tools/test_camera_agent_integration.py
-          if errorlevel 1 exit /b 1
-          python tools/test_jvm_discovery.py
-          if errorlevel 1 exit /b 1
-          python tools/test_mouse_look.py
-          if errorlevel 1 exit /b 1
-          python tools/test_lunar_bridge.py
-          if errorlevel 1 exit /b 1
-          python tools/test_feedback_openloop.py
-          if errorlevel 1 exit /b 1
-          python tools/test_planned_stroke.py
-          if errorlevel 1 exit /b 1
+          python -m py_compile speed_telly_bridge.py openloop19.py jvm_discovery.py tools/test_agent_live.py
+      - name: Test camera agent integration
+        shell: cmd
+        run: python tools/test_camera_agent_integration.py
+      - name: Test JVM discovery
+        shell: cmd
+        run: python tools/test_jvm_discovery.py
+      - name: Test mouse look
+        shell: cmd
+        run: python tools/test_mouse_look.py
+      - name: Test Lunar bridge
+        shell: cmd
+        run: python tools/test_lunar_bridge.py
+      - name: Test camera (exact angles, trace)
+        shell: cmd
+        run: python tools/test_feedback_openloop.py
+      - name: Test planned strokes
+        shell: cmd
+        run: python tools/test_planned_stroke.py
+      - name: Test live agent x64
+        shell: cmd
+        run: |
           set TARGET_JAVA=%JAVA_HOME_8_X64%\bin\java.exe
           set TARGET_ARCH=x64
           python tools/test_agent_live.py
-          if errorlevel 1 exit /b 1
+      - name: Test live agent x86
+        shell: cmd
+        run: |
           set TARGET_JAVA=%JAVA_HOME_8_X86%\bin\java.exe
           set TARGET_ARCH=x86
           python tools/test_agent_live.py
-          if errorlevel 1 exit /b 1
       - name: Build
         run: |
           python -m PyInstaller --onefile --noconsole --name SpeedTellyBridge --add-data "camera-agent/CameraAgent.jar;camera-agent" --add-data "camera-agent/AttachHelper.jar;camera-agent" --add-data "camera-agent/runtime-x64;camera-agent/runtime-x64" --add-data "camera-agent/runtime-x86;camera-agent/runtime-x86" speed_telly_bridge.py
