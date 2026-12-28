@@ -13,10 +13,11 @@ class World(S.Backend):
         super().key(scan, down)
         if scan == 57 and down and self.jump_at is None: self.jump_at = time.perf_counter()
         if scan == 57 and not down: pass
-    def mouse_move(self, dx, dy):
-        super().mouse_move(dx, dy)
-        self.yaw += dx * self.kx; self.pitch = max(-90, min(90, self.pitch + dy * self.ky))
-        self.log_moves.append((time.perf_counter(), dx, dy))
+    def mouse_move(self, dx, dy): raise AssertionError("the camera must not use the mouse")
+    def aim(self, yaw, pitch):
+        self.log_moves.append((time.perf_counter(), yaw - self.yaw, pitch - self.pitch))
+        self.yaw, self.pitch = yaw, pitch
+        return "OK|AIM"
     def view(self):
         x, y, z, my, ground = 0.5, 27.0, 0.75, 0.0, True
         if self.jump_at is not None:
@@ -35,17 +36,17 @@ class World(S.Backend):
 planned = 0
 for seed in range(8):
     b = World(); cfg = dict(S.DEFAULTS); cfg["auto_sens"] = False; cfg["sens"] = 0.5
-    logs = []; e = S.Engine(b, cfg, logs.append); e.rng = random.Random(seed); e.view = b.view
-    e.calibrate_scale(); e.heading0 = b.view()["yaw"]; e.zero_pitch(27.0)
+    logs = []; e = S.Engine(b, cfg, logs.append); e.rng = random.Random(seed); e.view = b.view; e.aim = b.aim
+    e.heading0 = b.view()["yaw"]; e.zero_pitch(27.0)
     b.log_moves.clear(); b.jump_at = None
     e.segment("flat")
     e.release_all()
     note = [m for m in logs if m.startswith("flat:")][-1]
     planned += "planned" in note
-    assert abs(b.yaw - e.heading0) < 1.0, ("yaw not back on heading", seed, b.yaw, note)
-    assert abs(b.pitch - e.pitch_deg) < 1.5, ("pitch off", seed, b.pitch, e.pitch_deg, note)
-    biggest = max(abs(dx) + abs(dy) for _, dx, dy in b.log_moves)
-    assert biggest < 140, ("a single mouse step is too large", biggest, note)
+    assert abs(b.yaw - e.heading0) < 0.05, ("yaw not back on heading", seed, b.yaw, note)
+    assert abs(b.pitch - e.pitch_deg) < 0.05, ("pitch off", seed, b.pitch, e.pitch_deg, note)
+    biggest = max(abs(dy_) + abs(dp) for _, dy_, dp in b.log_moves)
+    assert biggest < 30, ("a single camera step is too large", biggest, note)
     print(seed, note)
 assert planned >= 1, "the planner never found a stroke in a normal jump"
 print("planned stroke OK:", planned, "of 8 jumps used the mod's stroke; every jump ends on the heading")
@@ -55,15 +56,15 @@ speed_planned = 0
 for kind in ("speed", "speed4"):
     for seed in range(8):
         b = World(); cfg = dict(S.DEFAULTS); cfg["auto_sens"] = False; cfg["sens"] = 0.5
-        logs = []; e = S.Engine(b, cfg, logs.append); e.rng = random.Random(seed); e.view = b.view
-        e.calibrate_scale(); e.heading0 = b.view()["yaw"]; e.zero_pitch(27.0)
+        logs = []; e = S.Engine(b, cfg, logs.append); e.rng = random.Random(seed); e.view = b.view; e.aim = b.aim
+        e.heading0 = b.view()["yaw"]; e.zero_pitch(27.0)
         b.log_moves.clear(); b.jump_at = None
         e.segment(kind); e.release_all()
         note = [m for m in logs if m.startswith(kind + ":")][-1]
         speed_planned += "planned" in note
-        assert abs(b.yaw - e.heading0) < 1.0, ("yaw not back on heading", kind, seed, b.yaw, note)
-        assert abs(b.pitch - e.pitch_deg) < 1.5, ("pitch off", kind, seed, b.pitch, e.pitch_deg, note)
-        assert max(abs(dx) + abs(dy) for _, dx, dy in b.log_moves) < 140, note
+        assert abs(b.yaw - e.heading0) < 0.05, ("yaw not back on heading", kind, seed, b.yaw, note)
+        assert abs(b.pitch - e.pitch_deg) < 0.05, ("pitch off", kind, seed, b.pitch, e.pitch_deg, note)
+        assert max(abs(dy_) + abs(dp) for _, dy_, dp in b.log_moves) < 30, note
         if seed < 2: print(note)
 assert speed_planned >= 1, "the Speed planner never found a look in a normal jump"
 print("speed planner OK:", speed_planned, "of 16 jumps used the mod's look")

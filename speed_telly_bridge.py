@@ -451,13 +451,14 @@ def main():
     engine = {"run": None}
 
     def b_key_job():
-        """Lunar only (with Forge, B belongs to the embedded mod): run the version-19 engine, fed by what
-        the game really shows, so it measures the mouse scale and corrects drift. Hold B to run, END stops."""
+        """Lunar only (with Forge, B belongs to the embedded mod): run the version-19 engine. It reads the game
+        and puts the camera at exact angles inside it (no mouse movement). Hold B to run, END stops."""
         while not state["closing"]:
             if engine["run"] is None and str(state["core"]).startswith("NO_FORGE"):
                 backend = openloop19.Win32Backend() if sys.platform == "win32" else openloop19.Backend()
                 run = openloop19.Engine(backend, openloop19.load_cfg(), lambda m: messages.put(("LOG", m)))
                 run.view = client.frame
+                run.aim = client.aim
                 run.armed = True
                 run.start()
                 engine["run"] = run

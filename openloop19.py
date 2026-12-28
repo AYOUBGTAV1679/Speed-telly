@@ -179,7 +179,6 @@ class Backend:
     def focus_game(self): pass
     def game_foreground(self): return self.fg
     def key(self, scan, down): self.events.append((time.perf_counter(), "key", scan, down))
-    def mouse_move(self, dx, dy): self.events.append((time.perf_counter(), "move", dx, dy))
     def mouse_button(self, down): self.events.append((time.perf_counter(), "rmb", down))
     def phys_down(self, vk): return vk in self.phys
 
@@ -304,10 +303,6 @@ if IS_WIN:
             i = INPUT(type=1); i.ki = KEYBDINPUT(0, scan, 0x0008 | (0 if down else 0x0002), 0, 0)
             self._send(i)
 
-        def mouse_move(self, dx, dy):
-            i = INPUT(type=0); i.mi = MOUSEINPUT(int(dx), int(dy), 0, 0x0001, 0, 0)
-            self._send(i)
-
         def mouse_button(self, down):
             i = INPUT(type=0); i.mi = MOUSEINPUT(0, 0, 0, 0x0008 if down else 0x0010, 0, 0)
             self._send(i)
@@ -329,11 +324,13 @@ class Engine(threading.Thread):
         self.total_segments = 0; self.last_cps = 0.0
         self.test_pitch_request = False
         self.opt_sens, self.opt_invert, self.opt_path = None, False, None
-        # Optional read-only view of the game ({"yaw", "pitch"}): lets the engine measure the real
-        # mouse scale and pull the camera back onto the intended path instead of trusting timing.
+        # view: read-only look at the game ({"yaw", "pitch", position ...}).
+        # aim:  puts the camera at exact angles inside the game, like the mod's setAngles. No mouse is used for the camera.
         self.view = None
-        self.cpd_x = self.cpd_y = None
+        self.aim = None
         self.heading0 = None
+        self.halt = False
+        self._last_aim = (None, None)
         self.reload_options()
 
     # --- helpers
@@ -350,17 +347,6 @@ class Engine(threading.Thread):
 
     def ysign(self):
         return -1 if (self.cfg.get("auto_sens", True) and self.opt_invert) else 1
-
-    def mv(self, dx, dy):
-        """All mouse movement goes through here so inverted-Y games still look the right way."""
-        self.b.mouse_move(dx, dy * self.ysign())
-
-    def cpd(self, axis="x"):
-        """Mouse counts per degree: measured from the game when a view is connected, else from sensitivity."""
-        measured = self.cpd_x if axis == "x" else self.cpd_y
-        if measured: return measured
-        f = self.sens() * 0.6 + 0.2
-        return 1.0 / (f ** 3 * 8 * 0.15) * self.cfg["mouse_scale"]
 
     # --- feedback from the game (optional)
     @staticmethod
@@ -383,41 +369,6 @@ class Engine(threading.Thread):
             return dict(v, t=time.perf_counter())
         except Exception:
             return None
-
-    def calibrate_scale(self):
-        """Move the camera by a known number of counts and read how far it really turned."""
-        if not self.read_view(): return False
-        self.cpd_x = self.cpd_y = None
-        found = {}
-        for axis in ("x", "y"):
-            for _ in range(3):
-                v0 = self.read_view()
-                if not v0: break
-                n = 240
-                if axis == "y" and v0[1] > 30: n = -n          # stay away from the straight-down limit
-                (self.move_counts(n, 0) if axis == "x" else self.move_counts(0, n))
-                self.sleep(0.14); v1 = self.read_view()
-                (self.move_counts(-n, 0) if axis == "x" else self.move_counts(0, -n))
-                self.sleep(0.14)
-                if not v1: break
-                d = self.wrap(v1[0] - v0[0]) if axis == "x" else v1[1] - v0[1]
-                if abs(d) > 0.5:
-                    found[axis] = n / d; break
-        if len(found) == 2:
-            self.cpd_x, self.cpd_y = found["x"], found["y"]
-            self.log(f"mouse scale measured: {abs(self.cpd_x):.2f} counts/degree (turn), {abs(self.cpd_y):.2f} (pitch)")
-            return True
-        self.log("could not measure the mouse scale - using the Sensitivity value")
-        return False
-
-    def resync(self, pitch=None, yaw=None, tol=0.35):
-        """Pull the camera back onto an exact pose using what the game really shows."""
-        v = self.read_view()
-        if not v: return
-        dx = dy = 0
-        if yaw is not None and abs(self.wrap(yaw - v[0])) > tol: dx = int(round(self.wrap(yaw - v[0]) * self.cpd("x")))
-        if pitch is not None and abs(pitch - v[1]) > tol: dy = int(round((pitch - v[1]) * self.cpd("y")))
-        if dx or dy: self.move_counts(dx, dy)
 
     def vk(self, name): return VK.get(str(self.cfg[name]).upper(), 0)
     def phys(self, name):
@@ -444,26 +395,23 @@ class Engine(threading.Thread):
         end = time.perf_counter() + s
         while time.perf_counter() < end and not self.panic: self.wait_until(min(end, time.perf_counter() + 0.01))
 
-    def move_counts(self, dx, dy, chunk=120):
-        while (dx or dy) and not self.panic:
-            sx = max(-chunk, min(chunk, dx)); sy = max(-chunk, min(chunk, dy))
-            self.mv(sx, sy); dx -= sx; dy -= sy; time.sleep(0.002)
+    def look(self, yaw, pitch):
+        """Put the camera exactly here (degrees) inside the game. Singleplayer only; a refusal stops the run."""
+        if not self.aim or self.panic: return
+        last = self._last_aim
+        if last[0] is not None and abs(yaw - last[0]) < 0.01 and abs(pitch - last[1]) < 0.01: return
+        reply = self.aim(yaw, max(-90.0, min(90.0, pitch)))
+        if reply != "OK|AIM":
+            self.log("camera control stopped: " + (str(reply).split("|", 2)[-1] if reply else "no reply from the game"))
+            self.halt = self.panic = True
+            self.release_all()
+            return
+        self._last_aim = (yaw, pitch)
 
     def zero_pitch(self, to):
-        # Anchor on the straight-down limit (+90): any scale error then keeps the camera
-        # looking at the ground instead of drifting up into the sky.
-        # The push is 3x larger than needed (the game stops at +90), so even a wrong
-        # sensitivity cannot leave the camera part-way up; only the climb back uses the scale.
         to = max(-90.0, min(90.0, float(to)))
-        if self.read_view():                                   # exact: read the real pitch and correct it
-            for _ in range(5):
-                v = self.read_view()
-                if not v or abs(to - v[1]) < 0.4: break
-                self.move_counts(0, int(round((to - v[1]) * self.cpd("y")))); self.sleep(0.08)
-            self.pitch_deg = to
-            return
-        self.move_counts(0, int(round(540 * self.cpd("y"))))
-        self.move_counts(0, -int(round((90 - to) * self.cpd("y"))))
+        v = self.read_view()
+        if v: self.look(v[0], to)
         self.pitch_deg = to
 
     def travel_keys(self, yaw_deg):
@@ -490,11 +438,8 @@ class Engine(threading.Thread):
         p_start, pp, p_end = self.pitch_deg, rng.uniform(*P["pp"]), rng.uniform(*P["fp"])
         lag = rng.uniform(.05, .10)
         b0, b1 = (x * dur for x in P["back"]); k0, k1 = (x * dur for x in P["place"]); f0, f1 = (x * dur for x in P["fwd"])
-        cpd, cpd_y = self.cpd("x"), self.cpd("y"); sx = sy = 0
-        start = None
-        if self.view:                                          # start every jump from the true pose
-            time.sleep(0.012); self.resync(pitch=p_start, yaw=self.heading0)
-            start = self.read_state()
+        base = self.heading0                                   # the camera is placed at base + yaw change, always exact
+        start = self.read_state() if self.view else None
         why = "no plan"
         d = cell = support_y = None
         if kind in PLAN_KINDS and flat_line and speed_finish and cfg.get("planner", True) and start and self.heading0 is not None:
@@ -553,7 +498,7 @@ class Engine(threading.Thread):
                                                   now_state["yaw"] + side * rng.uniform(1.5, 4.5),
                                                   side * rng.uniform(.55, 1.3) * rng.choice((1, -1)))
                             if line and line.b < 89.5:
-                                tp, y0 = t, start["yaw"]
+                                tp, y0 = t, base
                                 pl.update(t0=tp, pitch=lambda tt, ln=line, tp=tp: ln.pitch((tt - tp) * 20 * flat_line.STEP),
                                           yaw=lambda tt, ln=line, tp=tp, y0=y0: ln.yaw(ln.pitch((tt - tp) * 20 * flat_line.STEP)) - y0)
                                 why, ok = f"planned {line.blocks} blocks, end pitch {line.b:.1f}", True
@@ -573,13 +518,9 @@ class Engine(threading.Thread):
                                               + lk.dip * smooth((tt - tp - lk.dip_from * 0.05) / span))
                                 why, ok = f"planned look {look.pitch:.1f} dip {look.dip:.1f}", True
                             else: why = "no look fits this jump"
-                        if ok:
-                            sx = int(round((now_state["yaw"] - start["yaw"]) * cpd))     # dead reckoning back onto the truth
-                            sy = int(round((now_state["pitch"] - p_start) * cpd_y))
                     if "pitch" not in pl: pl["fail_t"] = t                       # fall back to the timed look-down
             yd, pt = pose(t)
-            dx = int(round(yd * cpd)) - sx; dy = int(round((pt - p_start) * cpd_y)) - sy
-            if dx or dy: self.mv(dx, dy); sx += dx; sy += dy
+            if base is not None: self.look(base + yd, pt)
             if "jump" and now >= jump_off: self.press("jump", False)
             self.travel_keys(yaw_at(max(0.0, t - lag)))
             if self.rmb and now >= up_at: self.b.mouse_button(False); self.rmb = False
@@ -594,8 +535,7 @@ class Engine(threading.Thread):
             self.wait_until(wake)
         # land exactly on the final pose so nothing drifts between segments
         yd, pt = pose(dur)
-        dx = int(round(yd * cpd)) - sx; dy = int(round((pt - p_start) * cpd_y)) - sy
-        if dx or dy: self.mv(dx, dy)
+        if base is not None: self.look(base + yd, pt)
         if self.rmb: self.b.mouse_button(False); self.rmb = False
         self.press("jump", False); self.travel_keys(0.0)
         self.pitch_deg = p_end
@@ -608,8 +548,7 @@ class Engine(threading.Thread):
     def session(self):
         cfg = self.cfg; self.log("hold detected - running"); n = 0
         try:
-            self.reload_options()
-            if self.view: self.calibrate_scale()
+            self.halt = False; self._last_aim = (None, None)
             v = self.read_view(); self.heading0 = v[0] if v else None
             self.zero_pitch(rng_fp := self.rng.uniform(20, 34))
             self.press("forward", True); self.press("sprint", True)
@@ -625,14 +564,12 @@ class Engine(threading.Thread):
     def test_turn(self):
         self.log("Test 180: switching to the game in 3 s ...")
         self.b.focus_game(); self.sleep(3.0)
-        cpd = self.cpd("x"); total = int(round(180 * cpd))
-        sent = 0; t0 = time.perf_counter()
-        while sent < total and not self.panic:
-            tgt = int(round(total * smooth((time.perf_counter() - t0) / 0.6)))
-            if tgt - sent: self.b.mouse_move(tgt - sent, 0); sent = tgt
-            time.sleep(0.003)
-        self.b.mouse_move(total - sent, 0); self.sleep(1.2)
-        self.move_counts(-total, 0)
+        v = self.read_view()
+        if not v or not self.aim: self.log("Test 180 needs the game connection (Attach first)"); return
+        t0 = time.perf_counter()
+        while time.perf_counter() - t0 < 0.6 and not self.panic:
+            self.look(v[0] + 180 * smooth((time.perf_counter() - t0) / 0.6), v[1]); time.sleep(0.003)
+        self.look(v[0] + 180, v[1]); self.sleep(1.2); self.look(v[0], v[1])
         self.log("Test 180 done: you should have turned exactly half a circle and come back.")
 
     def test_pitch(self):
@@ -641,7 +578,7 @@ class Engine(threading.Thread):
         for deg, text in ((0, "horizon (crosshair on the sky/ground line)"), (45, "halfway down"), (90, "straight down")):
             self.zero_pitch(deg); self.log(f"pitch {deg}: should be {text}"); self.sleep(2.0)
         self.zero_pitch(25)
-        self.log("Test pitch done. If the three views are wrong, adjust 'Mouse scale fine-tune'.")
+        self.log("Test pitch done.")
 
     def run(self):
         last_refresh = 0.0
@@ -654,7 +591,7 @@ class Engine(threading.Thread):
                     self._last_info = info; self.log(info)
             if self.phys("key_panic"):
                 self.panic = True; self.release_all(); time.sleep(0.05); continue
-            if self.panic and not self.phys("key_panic"): self.panic = False; self.log("panic released")
+            if self.panic and not self.halt and not self.phys("key_panic"): self.panic = False; self.log("panic released")
             if self.phys("key_direction"):
                 self.cfg["direction"] = "left" if self.cfg["direction"] == "right" else "right"
                 self.log("turn direction: " + self.cfg["direction"])
