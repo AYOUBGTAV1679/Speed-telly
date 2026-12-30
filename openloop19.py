@@ -51,7 +51,7 @@ DEFAULTS = {
     "turn_deg": 170.0, "direction": "right", "runup_ms": 450,
     # segment lengths in game ticks (50 ms)
     "t_opener4": 21, "t_opener5": 22, "t_flat": 20, "t_speed": 19, "t_speed4": 16,
-}
+    "planner": False, "tracking": True}
 
 # fractions of a segment: (turn-back start, end), (place window), (turn-forward start, end)
 SEGMENTS = {
@@ -329,6 +329,8 @@ class Engine(threading.Thread):
         # aim:  puts the camera at exact angles inside the game, like the mod's setAngles. No mouse is used for the camera.
         self.view = None
         self.aim = None
+        self.solid = self.calibrate = None      # world reading (optional): is this block a full cube
+        self.world_ok = None
         self.heading0 = None
         self.halt = False
         self._last_aim = (None, None)
@@ -386,6 +388,31 @@ class Engine(threading.Thread):
             return (float(v["yaw"]), float(v["pitch"])) if v else None
         except Exception:
             return None
+
+    def find_ledge(self, start, d, support_y):
+        """(x, z) of the last block of the row ahead of the player, read from the world."""
+        cx, cz = math.floor(start["x"]), math.floor(start["z"])
+        if not self.solid: return (cx, cz)
+        if self.world_ok is None:
+            self.world_ok = bool(self.calibrate(cx, support_y, cz)) if self.calibrate else True
+        if not self.world_ok: return (cx, cz)
+        last = None
+        for i in range(-3, 5):
+            x, z = cx + d[0] * i, cz + d[1] * i
+            if self.solid(x, support_y, z): last = (x, z)
+            elif last: break
+        return last or (cx, cz)
+
+    @staticmethod
+    def aim_at_face(st, last, support_y, d):
+        """(yaw, pitch) that point the crosshair at the middle of the front face of the row's last block."""
+        centre = (last[0] + 0.5 + d[0] * 0.5, last[1] + 0.5 + d[1] * 0.5)
+        vx, vz = centre[0] - st["x"], centre[1] - st["z"]
+        if vx * d[0] + vz * d[1] > -0.05: return None            # the face must be behind us
+        flat = math.hypot(vx, vz)
+        if flat < 0.15: return None
+        drop = st["y"] + 1.62 - (support_y + 0.5)
+        return math.degrees(math.atan2(-vx, vz)), max(20.0, min(89.0, math.degrees(math.atan2(drop, flat))))
 
     def read_state(self):
         """Full view of the game ({yaw, pitch, x, y, z, my, ground}) plus a timestamp, or None."""
@@ -469,15 +496,18 @@ class Engine(threading.Thread):
         start = self.read_state() if self.view else None
         why = "no plan"
         d = cell = support_y = None
-        if kind in PLAN_KINDS and flat_line and speed_finish and cfg.get("planner", True) and start and self.heading0 is not None:
+        if kind in PLAN_KINDS and flat_line and speed_finish and (cfg.get("planner", True) or cfg.get("tracking", True)) and start and self.heading0 is not None:
             d = cardinal(self.heading0)
             if d is None: why = "heading is not along an axis"
             elif not start.get("ground"): why = "not on the ground at takeoff"
             else:
-                cell, support_y = (math.floor(start["x"]), math.floor(start["z"])), math.floor(start["y"] - 1e-3)
+                support_y = math.floor(start["y"] - 1e-3)
+                cell = self.find_ledge(start, d, support_y)          # the row's last block, not where we happen to stand
                 why = None
-        planning = why is None and cell is not None
+        planning = why is None and cell is not None and cfg.get("planner", True)
         pl = {"pre": rng.uniform(52, 61)} if planning else {}; before = None
+        track = bool(cell and d and kind in ("opener4", "flat") and self.solid and self.world_ok and cfg.get("tracking", True))
+        tr = {"last": cell, "pitch": None, "yaw": 0.0, "at": -1.0}
         gen = CPSGen(cfg["cps_min"], cfg["cps_max"], rng)
 
         mix_back, mix_fwd = rng.uniform(0, 2), rng.uniform(0, 2)   # the mod draws nextDouble(2) for both
@@ -509,48 +539,63 @@ class Engine(threading.Thread):
             now = time.perf_counter(); t = now - t0
             if t >= dur: break
             if not self.b.game_foreground(): break
-            if planning and "pitch" not in pl and "tried" not in pl:
-                if before is None and t >= b1 - 0.05: before = self.read_state()
-                if before is not None and t >= b1:
-                    pl["tried"] = True; now_state = self.read_state()
-                    if now_state:
-                        dt = max(1e-3, now_state["t"] - before["t"])
-                        vx, vz = ((now_state[k] - before[k]) / dt * 0.05 for k in ("x", "z"))
-                        pos, vel = (now_state["x"], now_state["y"], now_state["z"]), (vx, now_state["my"], vz)
+            if planning and "pitch" not in pl and "tried" not in pl and t >= 0.07:
+                st = self.read_state()                           # the mod plans just after takeoff, over the next 7 ticks
+                if st and (not st.get("ground") or t > 0.25):
+                    pl["tried"] = True
+                    if st.get("ground"): why = "never left the ground"
+                    else:
+                        pos, vel = (st["x"], st["y"], st["z"]), (st.get("mx", 0.0), st["my"], st.get("mz", 0.0))   # the game's own motion
                         ledge = (cell[0], support_y, cell[1])
-                        ok = False
+                        side = rng.choice((-1, 1))
                         if kind in ("opener4", "flat"):
-                            side = rng.choice((-1, 1))
-                            line = flat_line.plan(pos, vel, support_y + 1, ledge, d, now_state["yaw"], now_state["pitch"],
-                                                  now_state["yaw"] + side * rng.uniform(1.5, 4.5),
+                            end_yaw = st["yaw"] + sign * (180 + side * rng.uniform(3, 8.5))         # looking back, a little to one side
+                            line = flat_line.plan(pos, vel, support_y + 1, ledge, d, st["yaw"], st["pitch"], end_yaw,
                                                   side * rng.uniform(.55, 1.3) * rng.choice((1, -1)))
                             if line and line.b < 89.5:
-                                tp, y0 = t, base
+                                tp = t
                                 pl.update(t0=tp, pitch=lambda tt, ln=line, tp=tp: ln.pitch((tt - tp) * 20 * flat_line.STEP),
-                                          yaw=lambda tt, ln=line, tp=tp, y0=y0: ln.yaw(ln.pitch((tt - tp) * 20 * flat_line.STEP)) - y0)
-                                why, ok = f"planned {line.blocks} blocks, end pitch {line.b:.1f}", True
+                                          yaw=lambda tt, ln=line, tp=tp: ln.yaw(ln.pitch((tt - tp) * 20 * flat_line.STEP)) - base)
+                                span = max(0.2, line.duration / (20.0 * flat_line.STEP))
+                                k0, k1 = t + 0.05, min(f0 - 0.02, t + 0.05 + span + 0.05)       # click while the stroke sees the faces
+                                nxt = now + 0.05 + rng.uniform(0, .012)
+                                why = f"planned {line.blocks} blocks, end pitch {line.b:.1f}"
                             else: why = "no stroke fits this jump"
                         else:                                   # Speed: the mod's look through four contacts, then the dip
                             aim = speed_finish.BridgeAim((cell[0], support_y - 1, cell[1]), FACING_NAME[d])   # Speed's ledge is the block under the one you stand on
-                            plan_yaw = now_state["yaw"]
-                            fin = speed_finish.SpeedFinish(aim, pos, vel, False, now_state["pitch"], plan_yaw)
+                            fin = speed_finish.SpeedFinish(aim, pos, vel, False, st["pitch"], st["yaw"] + turn)
                             look = fin.classic_look(0, False, False)
                             if look:
-                                tp, p_now = t, now_state["pitch"]
+                                tp, p_now = t, st["pitch"]
                                 reach = max(0.05, (look.turn_ticks - 1) * 0.05)
                                 span = max(0.05, (look.dip_until - look.dip_from) * 0.05)
                                 pl.update(t0=tp, yaw=lambda tt: yaw_at(tt),
                                           pitch=lambda tt, tp=tp, p_now=p_now, lk=look, reach=reach, span=span:
                                               p_now + (lk.pitch - p_now) * smooth((tt - tp) / reach)
                                               + lk.dip * smooth((tt - tp - lk.dip_from * 0.05) / span))
-                                why, ok = f"planned look {look.pitch:.1f} dip {look.dip:.1f}", True
+                                why = f"planned look {look.pitch:.1f} dip {look.dip:.1f}"
                             else: why = "no look fits this jump"
                     if "pitch" not in pl: pl["fail_t"] = t                       # fall back to the timed look-down
             yd, pt = pose(t)
+            if track and "pitch" not in pl and b1 <= t < f0:         # no planned stroke: follow the real face of the last block
+                if t - tr["at"] >= 0.015:
+                    tr["at"] = t; st = self.read_state()
+                    if st:
+                        while self.solid(tr["last"][0] + d[0], support_y, tr["last"][1] + d[1]): tr["last"] = (tr["last"][0] + d[0], tr["last"][1] + d[1])
+                        want = self.aim_at_face(st, tr["last"], support_y, d)
+                        if want is not None:
+                            cur_y, cur_p = (base + yd, pt) if tr["pitch"] is None else (base + tr["yaw"], tr["pitch"])
+                            yaw_t = cur_y + self.wrap(want[0] - cur_y)
+                            tr["yaw"] = cur_y - base + max(-6.0, min(6.0, yaw_t - cur_y))        # at most 6 / 3 degrees per update
+                            tr["pitch"] = cur_p + max(-3.0, min(3.0, want[1] - cur_p))
+                if tr["pitch"] is not None: yd, pt = tr["yaw"], tr["pitch"]
+            elif track and "pitch" not in pl and t >= f0 and tr["pitch"] is not None:      # hand the camera over to the forward turn
+                r = turn_progress(False, mix_fwd, (t - f0) / (f1 - f0))
+                yd, pt = tr["yaw"] * (1 - r), tr["pitch"] + (p_end - tr["pitch"]) * ramp(t, f0, f1)
             if base is not None: self.look(base + yd, pt)
             if self._trace and t - last_trace >= 0.05: last_trace = t; self.sample(kind, t, clicks)
             if "jump" and now >= jump_off: self.press("jump", False)
-            self.travel_keys(yaw_at(max(0.0, t - lag)))
+            self.travel_keys(pose(max(0.0, t - lag))[0])
             if self.rmb and now >= up_at: self.b.mouse_button(False); self.rmb = False
             if (not self.rmb) and k0 <= t <= k1 and now >= nxt:
                 self.b.mouse_button(True); self.rmb = True; up_at = now + rng.uniform(.006, .013)
@@ -570,7 +615,7 @@ class Engine(threading.Thread):
         self.total_segments += 1
         if clicks > 1 and last_click > first_click:
             self.last_cps = (clicks - 1) / (last_click - first_click)
-        self.log(f"{kind}: {clicks} clicks, ~{self.last_cps:.1f} CPS" + (f" [{why}]" if kind in PLAN_KINDS and self.view else ""))
+        self.log(f"{kind}: {clicks} clicks, ~{self.last_cps:.1f} CPS" + (f" [{why or ('tracking the last block' if track else 'timed')}]" if kind in PLAN_KINDS and self.view else ""))
 
     # --- main activation (hold key)
     def session(self):

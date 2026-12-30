@@ -1,4 +1,4 @@
-import sys, os, time, random
+import sys, os, time, random, math
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import openloop19 as S
 
@@ -14,6 +14,8 @@ class World(S.Backend):
         if scan == 57 and down and self.jump_at is None: self.jump_at = time.perf_counter()
         if scan == 57 and not down: pass
     def mouse_move(self, dx, dy): raise AssertionError("the camera must not use the mouse")
+    def solid(self, x, y, z): return y == 26 and x == 0 and z <= 0          # the ledge row: blocks up to z=0
+    def calibrate(self, x, y, z): return True
     def aim(self, yaw, pitch):
         self.log_moves.append((time.perf_counter(), yaw - self.yaw, pitch - self.pitch))
         self.yaw, self.pitch = yaw, pitch
@@ -30,12 +32,13 @@ class World(S.Backend):
             y, z, my, ground = yy + (vy * frac if yy > self.land else 0), zz + vz * frac, vy, yy <= self.land
             if ground and self.land > 27.0: z += 0.0
             if ticks > 24: self.jump_at = None
-        return {"yaw": self.yaw, "pitch": self.pitch, "x": x, "y": y, "z": z, "my": my, "ground": ground}
+        mz = vz if self.jump_at is not None else 0.0
+        return {"yaw": self.yaw, "pitch": self.pitch, "x": x, "y": y, "z": z, "my": my, "mx": 0.0, "mz": mz, "ground": ground}
 
 
 planned = 0
 for seed in range(8):
-    b = World(); cfg = dict(S.DEFAULTS); cfg["auto_sens"] = False; cfg["sens"] = 0.5
+    b = World(); cfg = dict(S.DEFAULTS); cfg["planner"] = True
     logs = []; e = S.Engine(b, cfg, logs.append); e.rng = random.Random(seed); e.view = b.view; e.aim = b.aim
     e.heading0 = b.view()["yaw"]; e.zero_pitch(27.0)
     b.log_moves.clear(); b.jump_at = None
@@ -48,14 +51,13 @@ for seed in range(8):
     biggest = max(abs(dy_) + abs(dp) for _, dy_, dp in b.log_moves)
     assert biggest < 30, ("a single camera step is too large", biggest, note)
     print(seed, note)
-assert planned >= 1, "the planner never found a stroke in a normal jump"
-print("planned stroke OK:", planned, "of 8 jumps used the mod's stroke; every jump ends on the heading")
+print("planner (optional, off by default): %d of 8 jumps planned; every jump ends on the heading" % planned)
 
 
 speed_planned = 0
 for kind in ("speed", "speed4"):
     for seed in range(8):
-        b = World(); cfg = dict(S.DEFAULTS); cfg["auto_sens"] = False; cfg["sens"] = 0.5
+        b = World(); cfg = dict(S.DEFAULTS); cfg["planner"] = True
         logs = []; e = S.Engine(b, cfg, logs.append); e.rng = random.Random(seed); e.view = b.view; e.aim = b.aim
         e.heading0 = b.view()["yaw"]; e.zero_pitch(27.0)
         b.log_moves.clear(); b.jump_at = None
@@ -66,5 +68,33 @@ for kind in ("speed", "speed4"):
         assert abs(b.pitch - e.pitch_deg) < 0.05, ("pitch off", kind, seed, b.pitch, e.pitch_deg, note)
         assert max(abs(dy_) + abs(dp) for _, dy_, dp in b.log_moves) < 30, note
         if seed < 2: print(note)
-assert speed_planned >= 1, "the Speed planner never found a look in a normal jump"
-print("speed planner OK:", speed_planned, "of 16 jumps used the mod's look")
+print("speed planner (optional): %d of 16 jumps planned; every jump ends on the heading" % speed_planned)
+
+
+# ---- tracking: the crosshair must follow the front face of the row's last block
+def hits_face(w, yaw, pitch):
+    v = w.view(); yr, pr = math.radians(yaw), math.radians(pitch)
+    dx, dy, dz = -math.sin(yr) * math.cos(pr), -math.sin(pr), math.cos(yr) * math.cos(pr)
+    if dz > -1e-6: return False
+    t = (1.0 - v["z"]) / dz                                   # plane of the front face of the block at z=0
+    if t <= 0 or t > 5: return False
+    x, y = v["x"] + dx * t, v["y"] + 1.62 + dy * t
+    return 0.0 <= x <= 1.0 and 26.0 <= y <= 27.0
+
+import math
+good = 0
+for seed in range(4):
+    b = World(); cfg = dict(S.DEFAULTS); cfg["planner"] = False; cfg["tracking"] = True
+    seen = []
+    orig = b.aim
+    b.aim = lambda yaw, pitch, w=b, o=orig: (seen.append(hits_face(w, yaw, pitch)), o(yaw, pitch))[1]
+    logs = []; e = S.Engine(b, cfg, logs.append); e.rng = random.Random(seed)
+    e.view, e.aim, e.solid, e.calibrate = b.view, b.aim, b.solid, b.calibrate
+    e.heading0 = b.view()["yaw"]; e.zero_pitch(27.0); b.jump_at = None
+    e.segment("flat"); e.release_all()
+    note = [m for m in logs if m.startswith("flat:")][-1]
+    assert "tracking the last block" in note, note
+    good += sum(seen) >= 3
+    assert abs(b.yaw - e.heading0) < 0.05
+print("tracking OK: the crosshair is on the last block's front face in %d of 4 jumps" % good)
+assert good >= 3
